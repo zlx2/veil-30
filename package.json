@@ -1,0 +1,24 @@
+{
+  "name": "veil-30",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "preview": "npm --prefix web run preview",
+    "verify": "node cli/verify-receipt.mjs",
+    "test:circuit": "node scripts/test-circuit.mjs",
+    "deploy:testnet": "node scripts/deploy-and-verify-testnet.mjs",
+    "probe:gate2": "node scripts/phase0/gate2-bn254.mjs",
+    "probe:gate3": "node scripts/phase0/gate3-poseidon-mldsa.mjs",
+    "probe:gate4": "node scripts/phase0/gate4-muxed-oracle.mjs"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.5.4",
+    "@stellar/stellar-sdk": "^17.4.0",
+    "circomlib": "^2.0.5",
+    "circomlibjs": "^0.1.7",
+    "snarkjs": "^0.7.5"
+  }
+}

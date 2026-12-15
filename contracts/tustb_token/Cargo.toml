@@ -1,0 +1,14 @@
+[package]
+name = "veil30-tustb-token"
+version = "0.1.0"
+edition = "2021"
+description = "Demo Institutional Tokenized U.S. Treasury Bill (tUSTB, SEP-41 + CAP-84 MuxedAddress) for VEIL-30 Testnet Sandbox"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

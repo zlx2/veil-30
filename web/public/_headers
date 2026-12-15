@@ -1,0 +1,5 @@
+/zk/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/zk/*.wasm
+  Content-Type: application/wasm

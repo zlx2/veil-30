@@ -1,0 +1,39 @@
+name: VEIL-30 Cryptographic & Contract CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  zk-circuit-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install root & web dependencies
+        run: |
+          npm ci
+          npm --prefix web ci
+      - name: Run DarkRFQSettle ZK circuit soundness & 11 adversarial attacks
+        run: npm run test:circuit
+      - name: Typecheck & build web terminal
+        run: npm --prefix web run build
+
+  soroban-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy strict lint check
+        run: cargo clippy -p veil30-clearinghouse -p veil30-tustb-token --all-targets -- -D warnings
+      - name: Run Soroban contract unit & golden Groth16/ML-DSA-65 tests
+        run: cargo test -p veil30-clearinghouse -p veil30-tustb-token

@@ -1,0 +1,39 @@
+{
+  "network": "testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "friendbotUrl": "https://friendbot.stellar.org",
+  "tustbTokenId": "CB6AZUDQXUPO5EXENOSE7UT3LL4UNCM2U7MP7G5YV3N7AM3S72A22BJR",
+  "xlmSacId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "usdcSacId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "redstoneOracleId": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+  "clearinghouseWasmHash": "37e6506b1f7d0070b1c5969949c3af1580d6ef08968da9fffdbfc7734ed0054f",
+  "referenceClearinghouseId": "CA5EUBHN3OLYZVPAKMA65KFVFGSQXRIYDZUY3Z77CVTXBNLK2YUW2RGC",
+  "minDepositAmount": "10000000",
+  "maxOracleAgeSec": "86400",
+  "deployedAt": "2026-12-15T05:13:16.520Z",
+  "referenceTransactions": {
+    "deploy": "db6083e68b9d263abaa47854cce3db1e57f88994a7897203e838658207377ad9",
+    "bootstrapSession": "692d642a70e02983d9f597552484307c9723a935777d1a2399550ba5d5e0f094",
+    "depositAlpha": "9faeac8db7c2d5c34ce2ae6811d790e02db5f823ca759f4a3bb451e3d4d2f3eb",
+    "depositBeta": "3b73b9d6dde4e14729ef35300d7dd33f5fd109e7808e711b1bd68e79af86bef0",
+    "commitQuoteAlpha": "040597d01df4c62741f411126f46bd919ae1cdd5e023d9bbc20249a12e54cfd0",
+    "commitQuoteBeta": "b0f0fd273cad24b81e29e1a8a477a7b79501e9922b14cb082f45d42400504960",
+    "settleRfq": "c40e2c8a015de0fb51d3cfa30701ac8ef6edd28878d890da2c3ac2a3d6d565ec",
+    "withdrawAlpha": "8e29f77e59f01e8f4fc240eaa6ae149d8d188dc0c59c3fcb209087f61f06f768"
+  },
+  "telemetry": {
+    "proveMs": 810,
+    "settleCpuInstructions": 56364822,
+    "withdrawCpuInstructions": 20479649,
+    "commitQuoteCpuInstructions": 12507062,
+    "depositCpuInstructions": 19399252
+  },
+  "attackProofs": {
+    "attack1_tamperedBalance": "HostError: Error(Contract, #29)",
+    "attack2_oracleCollar": "HostError: Error(Contract, #28)",
+    "attack3_forgedMlDsa65": "HostError: Error(Crypto, InvalidInput)",
+    "attack4_settlementReplay": "HostError: Error(Contract, #21)",
+    "attack4b_doubleWithdraw": "HostError: Error(Contract, #24)"
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "timestamp": "2026-12-15T03:15:34.304Z",
+  "network": "Stellar Testnet (Protocol 30 Bell)",
+  "probeContractId": "CBLFDJ4DGZEVWPEB5BYDFGZO5HJFE63KPRJXYCWWGNMTUHYQJ6BU4K5G",
+  "deployTxHash": "4d78d76b7dae18fc4d3c08e650d24e509757805503f21a1adba0467c5a9e743d",
+  "gates": {
+    "gate1_liveness": {
+      "status": "PASS",
+      "txHash": "01b2e7e1142b5fde99653be4520f85b24f3810ae0b56bc77277739b29fcfb5eb",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/01b2e7e1142b5fde99653be4520f85b24f3810ae0b56bc77277739b29fcfb5eb",
+      "cpuInstructions": 554545
+    },
+    "gate2_bn254_groth16": {
+      "status": "PASS",
+      "txHash": "799d89d0ae50ee4c3febbfbe2678f4731ff2f7cbf3678cbbe9a2c89954292940",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/799d89d0ae50ee4c3febbfbe2678f4731ff2f7cbf3678cbbe9a2c89954292940",
+      "proveMs": 269,
+      "cpuInstructions": 27655207,
+      "tamperPublicSignalRejected": "HostError: Error(Contract, #2)",
+      "tamper1BitProofRejected": "HostError: Error(Crypto, InvalidInput)"
+    },
+    "gate3a_cap75_poseidon": {
+      "status": "PASS",
+      "txHash": "de38589e882937b447617d128e73531d44c54d118e46d4468d0d846a32d27a12",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/de38589e882937b447617d128e73531d44c54d118e46d4468d0d846a32d27a12",
+      "exactMatchHash": "18468669116006683906965030978531833489306188354710153660651884946638523706125",
+      "cpuInstructions": 3268363
+    },
+    "gate3b_cap87_mldsa65": {
+      "status": "PASS",
+      "txHash": "e4e0c45b3aaf68f1de24c29f2f182aa4c504363ca1428cee4fcaae8ebd06d6e7",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/e4e0c45b3aaf68f1de24c29f2f182aa4c504363ca1428cee4fcaae8ebd06d6e7",
+      "signMs": 16,
+      "publicKeyBytes": 1952,
+      "signatureBytes": 3309,
+      "cpuInstructions": 3359230,
+      "tamper1BitSigRejected": "HostError: Error(Crypto, InvalidInput)",
+      "tamperWrongContextRejected": "HostError: Error(Crypto, InvalidInput)"
+    },
+    "gate4a_cap84_muxed": {
+      "status": "PASS",
+      "txHash": "21de97a6c92ba6f1e95f80c0978d020594c0f970a57ae013a42f7a58b83af45d",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/21de97a6c92ba6f1e95f80c0978d020594c0f970a57ae013a42f7a58b83af45d",
+      "muxedAddress": "WBLFDJ4DGZEVWPEB5BYDFGZO5HJFE63KPRJXYCWWGNMTUHYQJ6BU4AAAAAAAAAAD5EAI6",
+      "deskId": "1001",
+      "cpuInstructions": 821287,
+      "verifiedEvent": {
+        "topics": [
+          "transfer",
+          "GAWKITJNMCO5RLY526RHUOHOIGYVMMSFHIE6ZXZ5ZVF26LSE4JLO6ALS",
+          "CBLFDJ4DGZEVWPEB5BYDFGZO5HJFE63KPRJXYCWWGNMTUHYQJ6BU4K5G",
+          "native"
+        ],
+        "amount": "1000000",
+        "to_muxed_id": "1001"
+      }
+    },
+    "gate4b_redstone_oracle": {
+      "status": "PASS",
+      "oracleId": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+      "feedId": "XLM",
+      "txHash": "36f70abd6abd0d8530c4ca516f307c2987a30196b9ea6300bf2675b979b444ef",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/36f70abd6abd0d8530c4ca516f307c2987a30196b9ea6300bf2675b979b444ef",
+      "ledger": 6256176,
+      "cpuInstructions": 1153418,
+      "priceData": {
+        "price": "11830291",
+        "priceUsd": 0.11830291,
+        "package_timestamp": "1797304360000",
+        "write_timestamp": "1797304373000"
+      }
+    }
+  }
+}

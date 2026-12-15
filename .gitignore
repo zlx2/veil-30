@@ -1,0 +1,28 @@
+# Build outputs
+target/
+dist/
+build/
+node_modules/
+test_snapshots/
+*.wasm
+!web/public/zk/DarkRFQSettle.wasm
+
+# ZK large artifacts (keep compiled verifier keys & final production browser assets tracked as needed)
+circuits/build/
+*.ptau
+*.r1cs
+*.sym
+*.wtns
+
+# Local secrets, internal planning & env
+BLUEPRINT.md
+.env
+.env.local
+.stellar/
+*.key
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
