@@ -1,8 +1,25 @@
 # VEIL-30 — Post-Quantum, Zero-Knowledge Institutional RWA & Treasury Sealed-Bid Clearinghouse
 
+[![CI](https://github.com/zlx2/veil-30/actions/workflows/ci.yml/badge.svg)](https://github.com/zlx2/veil-30/actions/workflows/ci.yml)
+[![Deploy Pages](https://github.com/zlx2/veil-30/actions/workflows/deploy-pages.yml/badge.svg)](https://zlx2.github.io/veil-30/)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Zero--Wallet_Terminal-10b981?style=flat)](https://zlx2.github.io/veil-30/)
+[![Stellar Protocol 30](https://img.shields.io/badge/Stellar-Protocol_30_(CAP--75%2F84%2F87%2F88)-38bdf8?style=flat)](https://stellar.expert/explorer/testnet/contract/CA5EUBHN3OLYZVPAKMA65KFVFGSQXRIYDZUY3Z77CVTXBNLK2YUW2RGC)
+[![License: MIT](https://img.shields.io/badge/License-MIT-slate.svg)](./LICENSE)
+
 > **Live Zero-Wallet Demo**: **[https://zlx2.github.io/veil-30/](https://zlx2.github.io/veil-30/)** · **Built for Stellar Hacks: Full Orbit 2026 ("The '26 Year in Review")**
 >
 > **Two institutional desks fund one Soroban clearinghouse via zero-reserve `CAP-84 W…` muxed addresses, commit sealed RWA quotes authenticated with NIST Post-Quantum `CAP-87 ML-DSA-65` into an unlinkable Poseidon Quote Tree, and settle atomically inside a live RedStone oracle price collar verified by native `BN254 Groth16` + `CAP-75 Poseidon`—exposing zero counterparty identities, zero trade direction, zero sizes, and zero limit prices on-chain.**
+
+<p align="center">
+  <img src="./docs/screenshot-desk.png" alt="VEIL-30 Settlement Desk — Live RedStone Collar & Dual Ledger Privacy Contrast" width="100%" />
+</p>
+
+<details>
+<summary><strong>Preview: Live Soroban VM Cryptographic Attack Lab (4/4 Blocked On-Chain)</strong></summary>
+<p align="center">
+  <img src="./docs/screenshot-attack-lab.png" alt="VEIL-30 Attack Lab — 4/4 Live Soroban VM Attacks Blocked" width="100%" />
+</p>
+</details>
 
 ---
 
@@ -21,7 +38,7 @@ In 2026, Stellar matured into an institutional Real-World Asset (RWA) & tokenize
 
 ---
 
-## Quickstart (Zero Wallet, Zero Config, 2 Minutes)
+## How to Run (Zero Wallet, Zero Config, 60 Seconds)
 
 ### 1. Run the Zero-Wallet Institutional Terminal Locally (or Open [Live Demo](https://zlx2.github.io/veil-30/))
 ```bash
