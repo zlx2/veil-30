@@ -1,20 +1,28 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
+  html {
+    background-color: #09090b;
+    color: #fafafa;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
   body {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #06080c;
-    color: #e6edf3;
-    background-image:
-      radial-gradient(ellipse 75% 42% at 50% -12%, rgba(16, 185, 129, 0.11), transparent 70%),
-      radial-gradient(ellipse 50% 35% at 85% 0%, rgba(56, 189, 248, 0.05), transparent 65%),
-      linear-gradient(to bottom, #06080c, #080c12 55%, #06090e);
+    background-color: #09090b;
+    color: #f4f4f5;
     min-height: 100vh;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
 }
@@ -23,122 +31,72 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle institutional precision grid */
-.terminal-grid {
-  background-size: 40px 40px;
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.028) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.028) 1px, transparent 1px);
+/* Restrained Swiss carbon surface — zero neon tint */
+.veil-surface {
+  background-color: #111113;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
 }
 
-/* Elevated dark obsidian card with specular 1px top rim */
-.veil-card {
-  background: linear-gradient(180deg, rgba(15, 21, 31, 0.92) 0%, rgba(10, 14, 21, 0.96) 100%);
-  border: 1px solid rgba(51, 65, 85, 0.48);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.055),
-    0 14px 36px -18px rgba(0, 0, 0, 0.72);
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+.veil-well {
+  background-color: #0a0a0c;
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.veil-card-emerald {
-  background: linear-gradient(165deg, rgba(11, 27, 23, 0.92) 0%, rgba(10, 14, 21, 0.96) 55%);
-  border: 1px solid rgba(16, 185, 129, 0.26);
-  box-shadow:
-    inset 0 1px 0 0 rgba(52, 211, 153, 0.14),
-    0 18px 42px -20px rgba(0, 0, 0, 0.75);
-}
-
-.veil-hero {
-  background:
-    radial-gradient(ellipse 65% 80% at 92% -10%, rgba(16, 185, 129, 0.12), transparent 65%),
-    radial-gradient(ellipse 50% 70% at 8% 110%, rgba(56, 189, 248, 0.06), transparent 60%),
-    linear-gradient(180deg, rgba(16, 22, 33, 0.96) 0%, rgba(10, 14, 21, 0.98) 100%);
-  border: 1px solid rgba(51, 65, 85, 0.52);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
-    0 24px 60px -24px rgba(0, 0, 0, 0.85);
-}
-
-/* Subtle diagonal privacy hatch for hidden on-chain cells */
-.veil-redacted {
-  background-color: rgba(7, 10, 15, 0.85);
-  background-image: repeating-linear-gradient(
-    -45deg,
-    rgba(148, 163, 184, 0.03),
-    rgba(148, 163, 184, 0.03) 4px,
-    transparent 4px,
-    transparent 8px
-  );
-}
-
-/* Custom precision hairline range slider (replaces ugly native gray track) */
+/* Monochrome hairline slider — crisp platinum track & pure white thumb */
 .veil-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 5px;
+  height: 3px;
   border-radius: 9999px;
   outline: none;
   cursor: pointer;
   background: linear-gradient(
     to right,
-    var(--slider-color, #34d399) 0%,
-    var(--slider-color, #34d399) var(--slider-pct, 50%),
-    rgba(30, 41, 59, 0.95) var(--slider-pct, 50%),
-    rgba(30, 41, 59, 0.95) 100%
+    #e4e4e7 0%,
+    #e4e4e7 var(--slider-pct, 50%),
+    rgba(255, 255, 255, 0.12) var(--slider-pct, 50%),
+    rgba(255, 255, 255, 0.12) 100%
   );
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
-  transition: opacity 150ms ease;
+  transition: opacity 140ms ease;
 }
 
 .veil-slider:disabled {
-  opacity: 0.42;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
 .veil-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 9999px;
-  background: #0b111b;
-  border: 2.5px solid var(--slider-color, #34d399);
-  box-shadow:
-    0 0 0 3px rgba(6, 8, 12, 0.7),
-    0 0 12px var(--slider-glow, rgba(52, 211, 153, 0.45));
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease;
+  background: #fafafa;
+  border: 2px solid #09090b;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.6);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .veil-slider:not(:disabled):hover::-webkit-slider-thumb {
-  transform: scale(1.16);
-  box-shadow:
-    0 0 0 4px rgba(6, 8, 12, 0.75),
-    0 0 16px var(--slider-glow, rgba(52, 211, 153, 0.65));
-}
-
-.veil-slider:not(:disabled):active::-webkit-slider-thumb {
-  transform: scale(1.22);
+  transform: scale(1.18);
 }
 
 .veil-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 9999px;
-  background: #0b111b;
-  border: 2.5px solid var(--slider-color, #34d399);
-  box-shadow:
-    0 0 0 3px rgba(6, 8, 12, 0.7),
-    0 0 12px var(--slider-glow, rgba(52, 211, 153, 0.45));
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: #fafafa;
+  border: 2px solid #09090b;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Subtle micro-entrance animation for tabs & live telemetry pops */
 @keyframes veilEnter {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -147,33 +105,21 @@
 }
 
 .veil-enter {
-  animation: veilEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: veilEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Subtle shimmer for active progress rail */
-@keyframes veilShimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
-.veil-progress-bar {
-  background: linear-gradient(90deg, #10b981 0%, #34d399 45%, #5eead4 55%, #10b981 100%);
-  background-size: 200% 100%;
-  animation: veilShimmer 2.4s linear infinite;
-}
-
-/* Sleek dark scrollbars */
+/* Clean minimal scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #090d14;
+  background: #09090b;
 }
 ::-webkit-scrollbar-thumb {
-  background: #243042;
+  background: #27272a;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #3f3f46;
 }

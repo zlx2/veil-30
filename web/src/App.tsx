@@ -1390,54 +1390,51 @@ export default function App() {
   const isMidSession = stage === 'funded' || stage === 'quoted' || stage === 'settled';
 
   return (
-    <div className="min-h-screen terminal-grid pb-16">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 pb-16">
       {/* MINIMALIST TOP BAR */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/65 bg-[#06080c]/85 backdrop-blur-xl">
-        <div className="mx-auto max-w-6xl px-4 sm:px-5 h-14 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#09090b]/85 backdrop-blur-xl">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-emerald-500/20 to-teal-500/5 border border-emerald-500/35 shadow-inner flex items-center justify-center shrink-0">
-              <Shield className="h-4 w-4 text-emerald-400" />
+            <div className="h-7 w-7 rounded-lg bg-white/[0.06] border border-white/[0.12] flex items-center justify-center shrink-0">
+              <Shield className="h-3.5 w-3.5 text-zinc-100" />
             </div>
-            <span className="font-bold tracking-tight text-slate-100 text-sm">VEIL-30</span>
-            <span className="hidden sm:inline-block rounded-md bg-slate-900/90 border border-slate-800 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+            <span className="font-semibold tracking-tight text-zinc-50 text-sm">VEIL-30</span>
+            <span className="hidden sm:inline-block rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[11px] text-zinc-400">
               Protocol 30
             </span>
           </div>
 
-          <div className="flex items-center gap-2 font-mono text-xs">
-            <div className="hidden md:flex items-center gap-2 rounded-lg border border-slate-800/90 bg-[#0a0e15] px-3 py-1.5 text-slate-300 tabular-nums">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-50" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-              </span>
-              <span className="text-slate-400">XLM/USD</span>
-              <span className="text-slate-100">${xlmUsdFormatted}</span>
-              <span className="text-slate-700">·</span>
-              <span className="text-amber-300">{fairFormatted} XLM/tUSTB</span>
+          <div className="flex items-center gap-2 text-xs">
+            <div className="hidden md:flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111113] px-3 py-1.5 text-zinc-300 tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span className="text-zinc-500">XLM/USD</span>
+              <span className="font-mono text-zinc-100">${xlmUsdFormatted}</span>
+              <span className="text-zinc-700">·</span>
+              <span className="font-mono text-zinc-300">{fairFormatted} XLM/tUSTB</span>
               <button
                 onClick={() => void refreshOracleAndLedger()}
                 disabled={collarLoading}
                 title="Refresh live RedStone oracle"
-                className="ml-0.5 text-slate-500 hover:text-slate-200 transition"
+                className="ml-0.5 text-zinc-500 hover:text-zinc-200 transition"
               >
                 <RefreshCw className={`h-3 w-3 ${collarLoading ? 'animate-spin' : ''}`} />
               </button>
             </div>
 
-            <div className="inline-flex items-center rounded-lg border border-slate-800 bg-[#0a0e15] overflow-hidden">
+            <div className="inline-flex items-center rounded-lg border border-white/[0.08] bg-[#111113] overflow-hidden font-mono">
               <a
                 href={`https://stellar.expert/explorer/testnet/contract/${activeContractId}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-slate-300 hover:text-emerald-300 transition"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-zinc-300 hover:text-white transition"
               >
                 <span>{activeContractId.slice(0, 6)}…{activeContractId.slice(-4)}</span>
-                <ExternalLink className="h-3 w-3" />
+                <ExternalLink className="h-3 w-3 text-zinc-500" />
               </a>
               <button
                 onClick={handleCopyContract}
                 title="Copy contract address"
-                className="border-l border-slate-800 px-2 py-1.5 text-slate-500 hover:text-slate-200 hover:bg-slate-900/80 transition"
+                className="border-l border-white/[0.07] px-2 py-1.5 text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.04] transition"
               >
                 {copiedContract ? (
                   <Check className="h-3 w-3 text-emerald-400" />
@@ -1450,27 +1447,27 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 sm:px-5 pt-7 space-y-6">
-        {/* AIRY HERO + LIVE TELEMETRY 4-STEP PIPELINE */}
-        <section className="veil-hero rounded-2xl p-5 sm:p-7">
+      <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-7 space-y-5">
+        {/* HERO + LIVE TELEMETRY 4-STEP PIPELINE */}
+        <section className="veil-surface rounded-xl p-5 sm:p-7">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-5">
             <div>
-              <h1 className="text-2xl sm:text-[30px] font-semibold tracking-tight text-white leading-tight">
+              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-zinc-50 leading-tight">
                 Dark Institutional Treasury Clearing
               </h1>
-              <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                 {[
-                  ['CAP-87', 'ML-DSA-65', 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10'],
-                  ['BN254', 'Groth16', 'text-sky-300 border-sky-500/30 bg-sky-500/10'],
-                  ['CAP-84', 'W… Muxed', 'text-indigo-300 border-indigo-500/30 bg-indigo-500/10'],
-                  ['RedStone', '±5% Collar', 'text-amber-300 border-amber-500/30 bg-amber-500/10'],
-                ].map(([tag, name, cls]) => (
+                  ['CAP-87', 'ML-DSA-65'],
+                  ['BN254', 'Groth16'],
+                  ['CAP-84', 'W… Muxed'],
+                  ['RedStone', '±5% Collar'],
+                ].map(([tag, name]) => (
                   <span
                     key={name}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 ${cls}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px]"
                   >
-                    <span className="opacity-65">{tag}</span>
-                    <span className="font-medium">{name}</span>
+                    <span className="font-mono text-zinc-500">{tag}</span>
+                    <span className="text-zinc-200 font-medium">{name}</span>
                   </span>
                 ))}
               </div>
@@ -1482,21 +1479,21 @@ export default function App() {
                   <button
                     onClick={() => void handleRunFullDemo()}
                     disabled={busy}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(16,185,129,0.28),inset_0_1px_0_rgba(255,255,255,0.35)] hover:from-emerald-300 hover:to-emerald-400 active:scale-[0.98] transition disabled:opacity-55"
+                    className="inline-flex items-center gap-2 rounded-lg bg-zinc-50 px-4 py-2.5 text-[13px] font-medium text-zinc-950 hover:bg-white active:scale-[0.99] transition disabled:opacity-50"
                   >
                     {busy ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Play className="h-4 w-4 fill-current" />
+                      <Play className="h-3.5 w-3.5 fill-current" />
                     )}
                     {busy ? 'Running Live Demo…' : 'Run Full Live Demo'}
                   </button>
                   <button
                     onClick={() => void handleStepByStepLaunch()}
                     disabled={busy}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/75 px-4 py-2.5 text-xs font-medium text-slate-200 hover:border-slate-500 hover:bg-slate-800/80 hover:text-white active:scale-[0.98] transition disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3.5 py-2.5 text-[13px] font-medium text-zinc-200 hover:bg-white/[0.07] hover:text-white active:scale-[0.99] transition disabled:opacity-40"
                   >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
                     Step-by-Step
                   </button>
                 </>
@@ -1504,7 +1501,7 @@ export default function App() {
                 <button
                   onClick={handleResetToReference}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-4 py-2 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white transition disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-white/[0.07] hover:text-white transition disabled:opacity-40"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Reset Session
@@ -1513,37 +1510,37 @@ export default function App() {
             </div>
           </div>
 
-          {/* 4-Step Live Telemetry Pipeline Theater */}
-          <div className="mt-6 pt-5 border-t border-slate-800/75 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* 4-Step Live Telemetry Pipeline */}
+          <div className="mt-6 pt-5 border-t border-white/[0.07] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {pipelineSteps.map((step) => {
               const highlighted = step.running || step.active;
               return (
                 <div
                   key={step.idx}
-                  className={`rounded-xl border px-3.5 py-3 flex flex-col justify-between gap-2 transition-all duration-200 ${
+                  className={`rounded-lg border px-3.5 py-3 flex flex-col justify-between gap-2.5 transition-colors duration-150 ${
                     step.running
-                      ? 'border-emerald-400/65 bg-emerald-500/12 shadow-[0_0_24px_-8px_rgba(52,211,153,0.45)]'
+                      ? 'border-white/30 bg-white/[0.05]'
                       : step.active
-                        ? 'border-indigo-400/50 bg-indigo-500/10'
+                        ? 'border-white/20 bg-white/[0.03]'
                         : step.done
-                          ? 'border-slate-800/90 bg-[#070a10]/85'
-                          : 'border-slate-800/50 bg-[#070a10]/40 opacity-55'
+                          ? 'border-white/[0.06] bg-[#0a0a0c]'
+                          : 'border-white/[0.04] bg-[#0a0a0c]/50 opacity-50'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
-                      className={`h-6 w-6 rounded-full flex items-center justify-center font-mono text-[11px] font-bold shrink-0 ${
+                      className={`h-5 w-5 rounded-full flex items-center justify-center font-mono text-[11px] font-medium shrink-0 ${
                         step.running
-                          ? 'bg-emerald-400 text-slate-950'
+                          ? 'bg-zinc-100 text-zinc-950'
                           : step.active
-                            ? 'bg-indigo-400 text-slate-950'
+                            ? 'bg-white/15 text-zinc-100'
                             : step.done
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-slate-800 text-slate-400'
+                              ? 'bg-white/[0.06] text-emerald-400'
+                              : 'bg-white/[0.05] text-zinc-500'
                       }`}
                     >
                       {step.running ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="h-3 w-3 animate-spin" />
                       ) : step.done && !highlighted ? (
                         <CheckCircle2 className="h-3.5 w-3.5" />
                       ) : (
@@ -1551,28 +1548,26 @@ export default function App() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-100 truncate">
+                      <div className="text-[13px] font-medium text-zinc-100 truncate">
                         {step.title}
                       </div>
-                      <div className="font-mono text-[10px] text-slate-500 truncate">
-                        {step.sub}
-                      </div>
+                      <div className="text-[11px] text-zinc-500 truncate">{step.sub}</div>
                     </div>
                   </div>
 
-                  {/* Live Per-Stage Telemetry Strip */}
-                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/60 font-mono text-[10px] tabular-nums">
+                  {/* Per-Stage Telemetry Strip */}
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.05] font-mono text-[11px] tabular-nums">
                     <span
                       className={
                         step.running
-                          ? 'text-emerald-300'
+                          ? 'text-zinc-200'
                           : step.done
-                            ? 'text-slate-400'
-                            : 'text-slate-600'
+                            ? 'text-zinc-400'
+                            : 'text-zinc-600'
                       }
                     >
                       {step.running
-                        ? 'Executing on-chain…'
+                        ? 'Executing…'
                         : step.done && step.metric
                           ? step.metric
                           : 'Pending'}
@@ -1582,9 +1577,9 @@ export default function App() {
                         href={step.link}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 text-emerald-400/90 hover:text-emerald-300 hover:underline shrink-0"
+                        className="inline-flex items-center gap-0.5 text-zinc-400 hover:text-zinc-100 transition shrink-0"
                       >
-                        Tx <ArrowUpRight className="h-2.5 w-2.5" />
+                        Tx <ArrowUpRight className="h-3 w-3" />
                       </a>
                     )}
                   </div>
@@ -1593,19 +1588,19 @@ export default function App() {
             })}
           </div>
 
-          {/* Live Shimmer Progress Bar */}
+          {/* Minimal Live Progress Rail */}
           {busy && busyMessage && (
             <div className="mt-4 space-y-2 veil-enter">
-              <div className="flex items-center justify-between text-xs font-mono text-emerald-300 tabular-nums">
+              <div className="flex items-center justify-between text-xs text-zinc-300 tabular-nums">
                 <span className="inline-flex items-center gap-2 truncate">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-200 shrink-0" />
                   {busyMessage}
                 </span>
-                <span className="shrink-0 ml-3">{progressPct}%</span>
+                <span className="font-mono text-zinc-400 shrink-0 ml-3">{progressPct}%</span>
               </div>
-              <div className="h-1.5 rounded-full bg-[#06090e] border border-slate-800/80 overflow-hidden">
+              <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
                 <div
-                  className="h-full rounded-full veil-progress-bar transition-all duration-500"
+                  className="h-full rounded-full bg-zinc-100 transition-all duration-500"
                   style={{ width: `${Math.max(5, progressPct)}%` }}
                 />
               </div>
@@ -1613,11 +1608,11 @@ export default function App() {
           )}
 
           {errorBanner && !busy && (
-            <div className="mt-4 veil-enter rounded-xl border border-rose-500/35 bg-rose-950/30 px-4 py-2.5 text-xs font-mono text-rose-200 flex items-center justify-between gap-3">
+            <div className="mt-4 veil-enter rounded-lg border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs font-mono text-rose-300 flex items-center justify-between gap-3">
               <span className="truncate">{errorBanner}</span>
               <button
                 onClick={() => setErrorBanner(null)}
-                className="text-rose-300 hover:text-white shrink-0"
+                className="text-rose-200 hover:text-white shrink-0"
               >
                 Dismiss
               </button>
@@ -1626,8 +1621,8 @@ export default function App() {
         </section>
 
         {/* SEGMENTED NAVIGATION TABS */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap rounded-xl border border-slate-800/90 bg-[#090d14] p-1 gap-1 shadow-inner">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="inline-flex flex-wrap rounded-lg border border-white/[0.08] bg-[#111113] p-1 gap-1">
             {[
               { id: 'desk' as const, label: 'Settlement Desk', icon: Layers },
               {
@@ -1648,20 +1643,20 @@ export default function App() {
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 sm:px-4 py-2 text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-medium transition ${
                     active
-                      ? 'bg-slate-800/95 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-white/[0.1] text-zinc-50'
+                      : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
                   <span>{tab.label}</span>
                   {tab.badge && (
                     <span
-                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
                         blockedCount === 4
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-slate-900 text-slate-400'
+                          ? 'bg-emerald-500/15 text-emerald-400'
+                          : 'bg-white/[0.05] text-zinc-400'
                       }`}
                     >
                       {tab.badge}
@@ -1672,7 +1667,7 @@ export default function App() {
             })}
           </div>
 
-          <div className="font-mono text-[11px] text-slate-500">
+          <div className="text-xs text-zinc-500">
             {stage === 'reference'
               ? 'Verified Reference Contract · Stellar Testnet'
               : `Live Isolated Session · ${activeContractId.slice(0, 8)}…`}
@@ -1681,20 +1676,20 @@ export default function App() {
 
         {/* TAB 1: SETTLEMENT DESK */}
         {activeTab === 'desk' && (
-          <div className="space-y-5 veil-enter">
+          <div className="space-y-4 veil-enter">
             {/* Contextual Single-Action Bar */}
             {stage === 'funded' && (
-              <div className="veil-enter rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-indigo-100">
-                  <strong className="font-semibold">Desks Funded via CAP-84 W…</strong>
-                  <span className="text-indigo-200/75 ml-2">
+              <div className="veil-enter veil-surface rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-zinc-200">
+                  <strong className="font-medium text-zinc-50">Desks Funded via CAP-84 W…</strong>
+                  <span className="text-zinc-400 ml-2">
                     Adjust sealed Bid/Ask/Lot below, then sign with ML-DSA-65.
                   </span>
                 </div>
                 <button
                   onClick={() => void handleManualStep2()}
                   disabled={busy || !derivedPricing.validMatch}
-                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400 active:scale-[0.98] transition disabled:opacity-40"
+                  className="inline-flex items-center gap-2 rounded-lg bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-950 hover:bg-white active:scale-[0.98] transition disabled:opacity-40"
                 >
                   <KeyRound className="h-3.5 w-3.5" />
                   Step 2 · Sign & Commit Quotes
@@ -1703,17 +1698,17 @@ export default function App() {
             )}
 
             {stage === 'quoted' && (
-              <div className="veil-enter rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-emerald-100">
-                  <strong className="font-semibold">Quotes Sealed in Unlinkable Quote Tree</strong>
-                  <span className="text-emerald-200/75 ml-2">
+              <div className="veil-enter veil-surface rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-zinc-200">
+                  <strong className="font-medium text-zinc-50">Quotes Sealed in Quote Tree</strong>
+                  <span className="text-zinc-400 ml-2">
                     Ready to generate 12-input BN254 Groth16 proof in browser.
                   </span>
                 </div>
                 <button
                   onClick={() => void handleManualStep3()}
                   disabled={busy}
-                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 active:scale-[0.98] transition disabled:opacity-40"
+                  className="inline-flex items-center gap-2 rounded-lg bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-950 hover:bg-white active:scale-[0.98] transition disabled:opacity-40"
                 >
                   <Cpu className="h-3.5 w-3.5" />
                   Step 3 · Prove Groth16 & Settle
@@ -1722,17 +1717,17 @@ export default function App() {
             )}
 
             {stage === 'settled' && (
-              <div className="veil-enter rounded-xl border border-sky-500/35 bg-sky-500/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-sky-100">
-                  <strong className="font-semibold">Atomic BN254 Settlement Confirmed</strong>
-                  <span className="text-sky-200/75 ml-2">
+              <div className="veil-enter veil-surface rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-zinc-200">
+                  <strong className="font-medium text-zinc-50">Atomic BN254 Settlement Confirmed</strong>
+                  <span className="text-zinc-400 ml-2">
                     Desk Alpha can now exit shielded tUSTB using ML-DSA-65.
                   </span>
                 </div>
                 <button
                   onClick={() => void handleManualStep4()}
                   disabled={busy}
-                  className="inline-flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 active:scale-[0.98] transition disabled:opacity-40"
+                  className="inline-flex items-center gap-2 rounded-lg bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-950 hover:bg-white active:scale-[0.98] transition disabled:opacity-40"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   Step 4 · Execute ML-DSA-65 Exit
@@ -1741,14 +1736,14 @@ export default function App() {
             )}
 
             {stage === 'withdrawn' && (
-              <div className="veil-enter rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-2 text-xs text-emerald-100">
+              <div className="veil-enter veil-surface rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-2 text-xs text-zinc-100">
                   <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  <strong className="font-semibold">Full Live Testnet Cycle Complete</strong>
+                  <strong className="font-medium">Full Live Testnet Cycle Complete</strong>
                 </div>
                 <button
                   onClick={() => setActiveTab('attacks')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 transition"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-zinc-100 hover:bg-white/[0.08] transition"
                 >
                   Test Attack Lab
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -1765,12 +1760,12 @@ export default function App() {
               proofMaxPrice={derivedPricing.proofMaxPrice}
             />
 
-            {/* Precision 3-Slider Order Desk (Custom Hairline Sliders) */}
+            {/* Monochrome 3-Slider Order Desk */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="veil-card rounded-2xl p-4">
-                <div className="flex justify-between items-baseline text-xs mb-3">
-                  <span className="font-medium text-indigo-300">Alpha Bid</span>
-                  <span className="font-mono text-sm font-semibold text-slate-100 tabular-nums">
+              <div className="veil-surface rounded-xl p-4">
+                <div className="flex justify-between items-baseline mb-3">
+                  <span className="text-xs font-medium text-zinc-400">Alpha Bid</span>
+                  <span className="font-mono text-sm font-medium text-zinc-100 tabular-nums">
                     {formatFixed7(derivedPricing.buyerLimitPrice, 3)} XLM
                   </span>
                 </div>
@@ -1782,31 +1777,25 @@ export default function App() {
                   value={buyerBidBps}
                   disabled={stage !== 'funded' && stage !== 'reference'}
                   onChange={(e) => setBuyerBidBps(Number(e.target.value))}
-                  style={
-                    {
-                      '--slider-color': '#818cf8',
-                      '--slider-glow': 'rgba(129, 140, 248, 0.5)',
-                      '--slider-pct': `${bidSliderPct}%`,
-                    } as React.CSSProperties
-                  }
+                  style={{ '--slider-pct': `${bidSliderPct}%` } as React.CSSProperties}
                   className="veil-slider"
                 />
-                <div className="mt-2 flex justify-between font-mono text-[10px] tabular-nums">
-                  <span className="text-slate-600">-2.5%</span>
-                  <span className="text-indigo-300/85">
+                <div className="mt-2.5 flex justify-between font-mono text-[11px] tabular-nums">
+                  <span className="text-zinc-600">-2.5%</span>
+                  <span className="text-zinc-300">
                     {buyerBidBps >= 0
                       ? `+${(buyerBidBps / 100).toFixed(2)}%`
                       : `${(buyerBidBps / 100).toFixed(2)}%`}{' '}
                     vs fair
                   </span>
-                  <span className="text-slate-600">+3.0%</span>
+                  <span className="text-zinc-600">+3.0%</span>
                 </div>
               </div>
 
-              <div className="veil-card rounded-2xl p-4">
-                <div className="flex justify-between items-baseline text-xs mb-3">
-                  <span className="font-medium text-sky-300">Beta Ask</span>
-                  <span className="font-mono text-sm font-semibold text-slate-100 tabular-nums">
+              <div className="veil-surface rounded-xl p-4">
+                <div className="flex justify-between items-baseline mb-3">
+                  <span className="text-xs font-medium text-zinc-400">Beta Ask</span>
+                  <span className="font-mono text-sm font-medium text-zinc-100 tabular-nums">
                     {formatFixed7(derivedPricing.sellerLimitPrice, 3)} XLM
                   </span>
                 </div>
@@ -1818,31 +1807,25 @@ export default function App() {
                   value={sellerAskBps}
                   disabled={stage !== 'funded' && stage !== 'reference'}
                   onChange={(e) => setSellerAskBps(Number(e.target.value))}
-                  style={
-                    {
-                      '--slider-color': '#38bdf8',
-                      '--slider-glow': 'rgba(56, 189, 248, 0.5)',
-                      '--slider-pct': `${askSliderPct}%`,
-                    } as React.CSSProperties
-                  }
+                  style={{ '--slider-pct': `${askSliderPct}%` } as React.CSSProperties}
                   className="veil-slider"
                 />
-                <div className="mt-2 flex justify-between font-mono text-[10px] tabular-nums">
-                  <span className="text-slate-600">-3.0%</span>
-                  <span className="text-sky-300/85">
+                <div className="mt-2.5 flex justify-between font-mono text-[11px] tabular-nums">
+                  <span className="text-zinc-600">-3.0%</span>
+                  <span className="text-zinc-300">
                     {sellerAskBps >= 0
                       ? `+${(sellerAskBps / 100).toFixed(2)}%`
                       : `${(sellerAskBps / 100).toFixed(2)}%`}{' '}
                     vs fair
                   </span>
-                  <span className="text-slate-600">+2.5%</span>
+                  <span className="text-zinc-600">+2.5%</span>
                 </div>
               </div>
 
-              <div className="veil-card rounded-2xl p-4">
-                <div className="flex justify-between items-baseline text-xs mb-3">
-                  <span className="font-medium text-amber-300">Lot Size</span>
-                  <span className="font-mono text-sm font-semibold text-slate-100 tabular-nums">
+              <div className="veil-surface rounded-xl p-4">
+                <div className="flex justify-between items-baseline mb-3">
+                  <span className="text-xs font-medium text-zinc-400">Lot Size</span>
+                  <span className="font-mono text-sm font-medium text-zinc-100 tabular-nums">
                     {orderSizeTustb.toFixed(1)} tUSTB
                   </span>
                 </div>
@@ -1854,21 +1837,15 @@ export default function App() {
                   value={orderSizeTustb}
                   disabled={stage !== 'funded' && stage !== 'reference'}
                   onChange={(e) => setOrderSizeTustb(Number(e.target.value))}
-                  style={
-                    {
-                      '--slider-color': '#fbbf24',
-                      '--slider-glow': 'rgba(251, 191, 36, 0.5)',
-                      '--slider-pct': `${lotSliderPct}%`,
-                    } as React.CSSProperties
-                  }
+                  style={{ '--slider-pct': `${lotSliderPct}%` } as React.CSSProperties}
                   className="veil-slider"
                 />
-                <div className="mt-2 flex justify-between font-mono text-[10px] tabular-nums">
-                  <span className="text-slate-600">1.0</span>
-                  <span className="text-amber-300/90">
+                <div className="mt-2.5 flex justify-between font-mono text-[11px] tabular-nums">
+                  <span className="text-zinc-600">1.0</span>
+                  <span className="text-zinc-300">
                     Notional {formatFixed7(derivedPricing.notional, 2)} XLM
                   </span>
-                  <span className="text-slate-600">8.0</span>
+                  <span className="text-zinc-600">8.0</span>
                 </div>
               </div>
             </div>
@@ -1894,7 +1871,7 @@ export default function App() {
 
         {/* TAB 3: BENCHMARKS & AUDIT */}
         {activeTab === 'audit' && (
-          <div className="space-y-5 veil-enter">
+          <div className="space-y-4 veil-enter">
             <TelemetryPanel
               stats={telemetry}
               ledger={ledger}
@@ -1902,44 +1879,44 @@ export default function App() {
             />
 
             {/* Compact Live Testnet Tx Log */}
-            <section className="veil-card rounded-2xl p-6">
+            <section className="veil-surface rounded-xl p-5 sm:p-6">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-semibold text-slate-100 tracking-tight">
+                <h3 className="text-[14px] font-medium text-zinc-100 tracking-tight">
                   Testnet Transaction Trail
                 </h3>
-                <span className="font-mono text-[11px] text-slate-500">
+                <span className="font-mono text-[11px] text-zinc-500">
                   {logs.length} events · Protocol {ledger?.protocolVersion ?? 30}
                 </span>
               </div>
-              <div className="space-y-2 max-h-64 overflow-y-auto pr-1 font-mono text-xs">
+              <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1 text-xs">
                 {logs.map((entry) => (
                   <div
                     key={entry.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/75 bg-[#06090e] px-3.5 py-2.5 hover:border-slate-700/80 transition"
+                    className="veil-well flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 hover:border-white/[0.12] transition"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-[10px] text-slate-500 shrink-0">{entry.time}</span>
+                      <span className="font-mono text-[11px] text-zinc-600 shrink-0">{entry.time}</span>
                       <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium shrink-0 ${
                           entry.tone === 'ok'
-                            ? 'bg-emerald-500/15 text-emerald-300'
+                            ? 'bg-white/[0.06] text-emerald-400'
                             : entry.tone === 'warn'
-                              ? 'bg-amber-500/15 text-amber-300'
+                              ? 'bg-white/[0.06] text-zinc-300'
                               : entry.tone === 'err'
-                                ? 'bg-rose-500/15 text-rose-300'
-                                : 'bg-slate-800 text-slate-300'
+                                ? 'bg-rose-500/15 text-rose-400'
+                                : 'bg-white/[0.05] text-zinc-400'
                         }`}
                       >
                         {entry.label}
                       </span>
-                      <span className="text-slate-300 truncate">{entry.detail}</span>
+                      <span className="text-zinc-300 truncate">{entry.detail}</span>
                     </div>
                     {entry.txUrl && (
                       <a
                         href={entry.txUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-emerald-400 hover:underline shrink-0"
+                        className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-100 transition shrink-0"
                       >
                         Explorer <ArrowUpRight className="h-3 w-3" />
                       </a>
