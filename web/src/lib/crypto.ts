@@ -2,13 +2,14 @@ import type { PoseidonFn } from 'circomlibjs';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { hash as stellarSha256 } from '@stellar/stellar-sdk';
 
-export const BAL_TREE_DEPTH = 8;
-export const ASP_TREE_DEPTH = 4;
-export const QUOTE_TREE_DEPTH = 4;
+export const BAL_TREE_DEPTH = 10;
+export const ASP_TREE_DEPTH = 10;
+export const QUOTE_TREE_DEPTH = 6;
+export const POST_TRADE_NOTE_NONCE = 1n;
 export const PRICE_SCALE = 10_000_000n;
-export const CTX_QUOTE = 'VEIL30:QUOTE:V1';
-export const CTX_CANCEL = 'VEIL30:CANCEL:V1';
-export const CTX_WITHDRAW = 'VEIL30:WITHDRAW:V1';
+export const CTX_QUOTE = 'VEIL30:QUOTE:V3';
+export const CTX_CANCEL = 'VEIL30:CANCEL:V3';
+export const CTX_WITHDRAW = 'VEIL30:WITHDRAW:V3';
 
 let cachedPoseidon: PoseidonFn | null = null;
 
@@ -49,6 +50,10 @@ export function hexToBytes(hex: string): Uint8Array {
   return out;
 }
 
+export function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export function concatBytes(...arrays: Uint8Array[]): Uint8Array {
   const total = arrays.reduce((s, a) => s + a.length, 0);
   const out = new Uint8Array(total);
@@ -78,22 +83,65 @@ export function computePkHash(mlDsaPkBytes: Uint8Array): bigint {
   return bytesToBigIntBe(truncated);
 }
 
+/**
+ * Encrypts a compact settlement recovery memo (<= 96 bytes: 12B IV || ciphertext || 16B GCM tag)
+ * using WebCrypto AES-256-GCM keyed by SHA-256(secretSeedHex) so desks can recover
+ * post-trade balances from on-chain RfqSettledEvent history without coordinator storage.
+ */
+export async function encryptSettlementMemo(
+  secretSeedHex: string,
+  payloadObj: Record<string, string>
+): Promise<Uint8Array> {
+  const keyBytes = new Uint8Array(stellarSha256(Buffer.from(secretSeedHex, 'utf8')));
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(iv);
+  const plaintext = new TextEncoder().encode(JSON.stringify(payloadObj));
+
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, [
+      'encrypt',
+    ]);
+    const ctWithTag = new Uint8Array(
+      await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext)
+    );
+    const packed = concatBytes(iv, ctWithTag);
+    if (packed.length > 96) {
+      throw new Error(`Encrypted memo exceeded 96 bytes (${packed.length})`);
+    }
+    return packed;
+  }
+
+  // Fallback for non-secure HTTP contexts without crypto.subtle: deterministic XOR stream + 16B MAC
+  const mask = new Uint8Array(
+    stellarSha256(Buffer.from(concatBytes(keyBytes, iv)))
+  );
+  const ct = new Uint8Array(plaintext.length);
+  for (let i = 0; i < plaintext.length; i++) {
+    ct[i] = plaintext[i] ^ mask[i % mask.length];
+  }
+  const tag = new Uint8Array(stellarSha256(Buffer.from(concatBytes(keyBytes, iv, ct)))).slice(0, 16);
+  return concatBytes(iv, ct, tag);
+}
+
 export interface PoseidonOps {
   hash2(left: bigint, right: bigint): bigint;
-  hash5(a: bigint, b: bigint, c: bigint, d: bigint, e: bigint): bigint;
+  hash6(a: bigint, b: bigint, c: bigint, d: bigint, e: bigint, f: bigint): bigint;
   aspLeaf(deskId: bigint, pkHash: bigint): bigint;
-  noteCommitment(deskId: bigint, quoteBal: bigint, baseBal: bigint, noteSalt: bigint): bigint;
-  noteNullifier(deskId: bigint, noteSalt: bigint, noteComm: bigint): bigint;
-  deriveNextNoteSalt(oldNoteSalt: bigint, quoteSalt: bigint): bigint;
+  saltCommitment(noteSecret: bigint, noteNonce: bigint): bigint;
+  noteCommitment(deskId: bigint, quoteBal: bigint, baseBal: bigint, saltComm: bigint): bigint;
+  noteNullifier(deskId: bigint, noteSecret: bigint, noteComm: bigint): bigint;
+  deriveNextNoteSecret(oldNoteSecret: bigint, bodySalt: bigint): bigint;
+  deriveNextSaltComm(newNoteSecret: bigint): bigint;
   quoteBodyCommitment(
     side: bigint,
     limitPrice: bigint,
     size: bigint,
-    quoteSalt: bigint,
+    bodySalt: bigint,
+    cancelSecret: bigint,
     epochId: bigint
   ): bigint;
-  boundQuoteCommitment(deskId: bigint, quoteBodyComm: bigint): bigint;
-  quoteNullifier(boundQuoteComm: bigint, quoteSalt: bigint): bigint;
+  boundQuoteCommitment(deskId: bigint, epochId: bigint, quoteBodyComm: bigint): bigint;
+  quoteNullifier(boundQuoteComm: bigint, cancelSecret: bigint): bigint;
 }
 
 export async function createBrowserPoseidonOps(): Promise<PoseidonOps> {
@@ -101,21 +149,32 @@ export async function createBrowserPoseidonOps(): Promise<PoseidonOps> {
   const F = poseidon.F;
   const hash2 = (left: bigint, right: bigint): bigint =>
     BigInt(F.toObject(poseidon([left, right])));
-  const hash5 = (a: bigint, b: bigint, c: bigint, d: bigint, e: bigint): bigint =>
-    BigInt(F.toObject(poseidon([a, b, c, d, e])));
+  const hash6 = (
+    a: bigint,
+    b: bigint,
+    c: bigint,
+    d: bigint,
+    e: bigint,
+    f: bigint
+  ): bigint => BigInt(F.toObject(poseidon([a, b, c, d, e, f])));
+
+  const saltCommitment = (noteSecret: bigint, noteNonce: bigint) => hash2(noteSecret, noteNonce);
 
   return {
     hash2,
-    hash5,
+    hash6,
     aspLeaf: (deskId, pkHash) => hash2(deskId, pkHash),
-    noteCommitment: (deskId, quoteBal, baseBal, noteSalt) =>
-      hash2(hash2(deskId, quoteBal), hash2(baseBal, noteSalt)),
-    noteNullifier: (deskId, noteSalt, noteComm) => hash2(hash2(deskId, noteSalt), noteComm),
-    deriveNextNoteSalt: (oldNoteSalt, quoteSalt) => hash2(oldNoteSalt, quoteSalt),
-    quoteBodyCommitment: (side, limitPrice, size, quoteSalt, epochId) =>
-      hash5(side, limitPrice, size, quoteSalt, epochId),
-    boundQuoteCommitment: (deskId, quoteBodyComm) => hash2(deskId, quoteBodyComm),
-    quoteNullifier: (boundQuoteComm, quoteSalt) => hash2(boundQuoteComm, quoteSalt),
+    saltCommitment,
+    noteCommitment: (deskId, quoteBal, baseBal, saltComm) =>
+      hash2(hash2(deskId, quoteBal), hash2(baseBal, saltComm)),
+    noteNullifier: (deskId, noteSecret, noteComm) => hash2(hash2(deskId, noteSecret), noteComm),
+    deriveNextNoteSecret: (oldNoteSecret, bodySalt) => hash2(oldNoteSecret, bodySalt),
+    deriveNextSaltComm: (newNoteSecret) => saltCommitment(newNoteSecret, POST_TRADE_NOTE_NONCE),
+    quoteBodyCommitment: (side, limitPrice, size, bodySalt, cancelSecret, epochId) =>
+      hash6(side, limitPrice, size, bodySalt, cancelSecret, epochId),
+    boundQuoteCommitment: (deskId, epochId, quoteBodyComm) =>
+      hash2(hash2(deskId, epochId), quoteBodyComm),
+    quoteNullifier: (boundQuoteComm, cancelSecret) => hash2(boundQuoteComm, cancelSecret),
   };
 }
 
@@ -219,24 +278,50 @@ export function buildCommitQuoteMessage(
   );
 }
 
-export function buildWithdrawMessage(
+export function buildCancelQuoteMessage(
   networkIdBytes: Uint8Array,
   contractStrkey: string,
-  toStrkey: string,
+  epochId: bigint,
   deskId: bigint,
-  quoteBal: bigint,
-  baseBal: bigint,
-  noteSalt: bigint
+  quoteBodyComm: bigint,
+  cancelSecret: bigint
 ): Uint8Array {
   const enc = new TextEncoder();
   return concatBytes(
     networkIdBytes,
     enc.encode(contractStrkey),
-    enc.encode(toStrkey),
+    bigIntToBeBytes(epochId, 8),
+    bigIntToBeBytes(deskId, 8),
+    bigIntToBeBytes(quoteBodyComm, 32),
+    bigIntToBeBytes(cancelSecret, 32)
+  );
+}
+
+export function buildWithdrawMessage(
+  networkIdBytes: Uint8Array,
+  contractStrkey: string,
+  toAddressStrkey: string,
+  toMuxedId: bigint | null,
+  deskId: bigint,
+  quoteBal: bigint,
+  baseBal: bigint,
+  noteSecret: bigint,
+  noteNonce: bigint
+): Uint8Array {
+  const enc = new TextEncoder();
+  const hasId = toMuxedId !== null ? 1 : 0;
+  const muxedIdVal = toMuxedId !== null ? toMuxedId : 0n;
+  return concatBytes(
+    networkIdBytes,
+    enc.encode(contractStrkey),
+    enc.encode(toAddressStrkey),
+    new Uint8Array([hasId]),
+    bigIntToBeBytes(muxedIdVal, 8),
     bigIntToBeBytes(deskId, 8),
     bigIntToBeBytes(quoteBal, 16),
     bigIntToBeBytes(baseBal, 16),
-    bigIntToBeBytes(noteSalt, 32)
+    bigIntToBeBytes(noteSecret, 32),
+    bigIntToBeBytes(noteNonce, 32)
   );
 }
 
@@ -264,7 +349,7 @@ export function signMlDsa65(
   const t0 = performance.now();
   const ctx = new TextEncoder().encode(contextStr);
   const signature = ml_dsa65.sign(msg, secretKey, { context: ctx });
-  const signMs = Math.max(1, Math.round(performance.now() - t0));
+  const signMs = Math.max(1, Math.round((performance.now() - t0) * 10) / 10);
   return { signature, signMs };
 }
 
@@ -283,4 +368,12 @@ export function formatShortHex(val: bigint | string, chars = 6): string {
 
 export function formatFixed7(val: bigint, decimals = 4): string {
   return (Number(val) / 1e7).toFixed(decimals);
+}
+
+export function formatAgeCompact(ageSec: number): string {
+  if (ageSec < 60) return `${ageSec}s ago`;
+  if (ageSec < 3600) return `${Math.floor(ageSec / 60)}m ago`;
+  const h = Math.floor(ageSec / 3600);
+  const m = Math.floor((ageSec % 3600) / 60);
+  return m > 0 ? `${h}h ${m}m ago` : `${h}h ago`;
 }

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
 import * as snarkjs from 'snarkjs';
 import { buildPoseidon } from 'circomlibjs';
 import {
@@ -13,8 +14,12 @@ import {
   createPoseidonOps,
 } from '../shared/veil30-crypto.mjs';
 
-const PUBLIC_ZK_DIR = path.resolve('web/public/zk');
-const BUILD_DIR = path.resolve('circuits/build/dark_rfq');
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+const PUBLIC_ZK_DIR = path.join(ROOT_DIR, 'web', 'public', 'zk');
+const BUILD_DIR = path.join(ROOT_DIR, 'circuits', 'build', 'dark_rfq');
 const resolveArtifact = (pubName, buildRel) => {
   const pubPath = path.join(PUBLIC_ZK_DIR, pubName);
   return fs.existsSync(pubPath) ? pubPath : path.join(BUILD_DIR, buildRel);
@@ -23,14 +28,16 @@ const WASM_PATH = resolveArtifact('DarkRFQSettle.wasm', 'DarkRFQSettle_js/DarkRF
 const ZKEY_PATH = resolveArtifact('DarkRFQSettle_final.zkey', 'DarkRFQSettle_final.zkey');
 const VK_PATH = resolveArtifact('verification_key.json', 'verification_key.json');
 
-function makeValidScenario(ops) {
-  const epochId = 1n;
-  const buyerDeskId = 1001n;
-  const sellerDeskId = 2002n;
-  const buyerPkHash = 0x112233445566778899aabbccddeeff00112233445566778899aabbccddeen;
-  const sellerPkHash = 0x99887766554433221100ffeeddccbbaa99887766554433221100ffeeddccn;
+function makeValidScenario(ops, overrides = {}) {
+  const epochId = overrides.epochId ?? 1n;
+  const buyerDeskId = overrides.buyerDeskId ?? 1001n;
+  const sellerDeskId = overrides.sellerDeskId ?? 2002n;
+  const buyerPkHash =
+    overrides.buyerPkHash ?? 0x112233445566778899aabbccddeeff00112233445566778899aabbccddeen;
+  const sellerPkHash =
+    overrides.sellerPkHash ?? 0x99887766554433221100ffeeddccbbaa99887766554433221100ffeeddccn;
 
-  // ASP Tree (depth 4)
+  // ASP Tree (depth 10)
   const aspTree = new PoseidonMerkleTree(ASP_TREE_DEPTH, ops.hash2);
   const bAspIdx = aspTree.insert(ops.aspLeaf(buyerDeskId, buyerPkHash)).index;
   const sAspIdx = aspTree.insert(ops.aspLeaf(sellerDeskId, sellerPkHash)).index;
@@ -38,46 +45,71 @@ function makeValidScenario(ops) {
   const bAspProof = aspTree.proof(bAspIdx);
   const sAspProof = aspTree.proof(sAspIdx);
 
-  // Balances
-  const buyerOldQuote = 1_000_000_000n;
-  const buyerOldBase = 0n;
-  const buyerOldSalt = 0xaaa111222333444555666777888999n;
+  // Shielded Balances with hiding salt commitments: salt_comm = H2(note_secret, note_nonce)
+  const buyerOldQuote = overrides.buyerOldQuote ?? 1_000_000_000n;
+  const buyerOldBase = overrides.buyerOldBase ?? 0n;
+  const buyerOldSecret = overrides.buyerOldSecret ?? 0xaaa111222333444555666777888999n;
+  const buyerOldNonce = overrides.buyerOldNonce ?? 101n;
+  const buyerOldSaltComm = ops.saltCommitment(buyerOldSecret, buyerOldNonce);
 
-  const sellerOldQuote = 0n;
-  const sellerOldBase = 100_000_000n;
-  const sellerOldSalt = 0xccc111222333444555666777888999n;
+  const sellerOldQuote = overrides.sellerOldQuote ?? 0n;
+  const sellerOldBase = overrides.sellerOldBase ?? 100_000_000n;
+  const sellerOldSecret = overrides.sellerOldSecret ?? 0xccc111222333444555666777888999n;
+  const sellerOldNonce = overrides.sellerOldNonce ?? 202n;
+  const sellerOldSaltComm = ops.saltCommitment(sellerOldSecret, sellerOldNonce);
 
   const balTree = new PoseidonMerkleTree(BAL_TREE_DEPTH, ops.hash2);
-  const bOldNote = ops.noteCommitment(buyerDeskId, buyerOldQuote, buyerOldBase, buyerOldSalt);
-  const sOldNote = ops.noteCommitment(sellerDeskId, sellerOldQuote, sellerOldBase, sellerOldSalt);
+  const bOldNote = ops.noteCommitment(buyerDeskId, buyerOldQuote, buyerOldBase, buyerOldSaltComm);
+  const sOldNote = ops.noteCommitment(
+    sellerDeskId,
+    sellerOldQuote,
+    sellerOldBase,
+    sellerOldSaltComm
+  );
   const bBalIdx = balTree.insert(bOldNote).index;
   const sBalIdx = balTree.insert(sOldNote).index;
   const oldBalRoot = balTree.root();
   const bBalProof = balTree.proof(bBalIdx);
   const sBalProof = balTree.proof(sBalIdx);
 
-  // Quotes & Unlinkable Quote Tree (depth 4)
-  const oracleMinPrice = 80_275_000n;
-  const oracleMaxPrice = 88_725_000n;
-  const buyerLimitPrice = 85_500_000n;
-  const sellerLimitPrice = 83_500_000n;
-  const execPrice = 84_500_000n;
+  // Quotes & Per-Epoch Quote Tree (depth 6)
+  const proofMinPrice = overrides.proofMinPrice ?? 80_275_000n;
+  const proofMaxPrice = overrides.proofMaxPrice ?? 88_725_000n;
+  const buyerLimitPrice = overrides.buyerLimitPrice ?? 85_500_000n;
+  const sellerLimitPrice = overrides.sellerLimitPrice ?? 83_500_000n;
+  const priceSum = buyerLimitPrice + sellerLimitPrice;
+  const execPrice = overrides.execPrice ?? priceSum / 2n;
+  const midRem = overrides.midRem ?? priceSum % 2n;
 
-  const buyerSize = 50_000_000n;
-  const sellerSize = 60_000_000n;
-  const fillSize = 50_000_000n;
+  const buyerSize = overrides.buyerSize ?? 50_000_000n;
+  const sellerSize = overrides.sellerSize ?? 60_000_000n;
+  const fillSize = overrides.fillSize ?? (buyerSize <= sellerSize ? buyerSize : sellerSize);
   const rawProd = fillSize * execPrice;
   const notional = rawProd / PRICE_SCALE;
   const notionalRem = rawProd % PRICE_SCALE;
 
-  const buyerQuoteSalt = 0x1010101010101010n;
-  const sellerQuoteSalt = 0x2020202020202020n;
+  const buyerBodySalt = overrides.buyerBodySalt ?? 0x1010101010101010n;
+  const sellerBodySalt = overrides.sellerBodySalt ?? 0x2020202020202020n;
+  const buyerCancelSecret = overrides.buyerCancelSecret ?? 0x3030303030303030n;
+  const sellerCancelSecret = overrides.sellerCancelSecret ?? 0x4040404040404040n;
 
   const buyerQuoteComm = ops.fullBoundQuoteCommitment(
-    buyerDeskId, 0n, buyerLimitPrice, buyerSize, buyerQuoteSalt, epochId
+    buyerDeskId,
+    overrides.buyerSide ?? 0n,
+    buyerLimitPrice,
+    buyerSize,
+    buyerBodySalt,
+    buyerCancelSecret,
+    overrides.buyerQuoteEpoch ?? epochId
   );
   const sellerQuoteComm = ops.fullBoundQuoteCommitment(
-    sellerDeskId, 1n, sellerLimitPrice, sellerSize, sellerQuoteSalt, epochId
+    sellerDeskId,
+    overrides.sellerSide ?? 1n,
+    sellerLimitPrice,
+    sellerSize,
+    sellerBodySalt,
+    sellerCancelSecret,
+    overrides.sellerQuoteEpoch ?? epochId
   );
 
   const quoteTree = new PoseidonMerkleTree(QUOTE_TREE_DEPTH, ops.hash2);
@@ -87,22 +119,26 @@ function makeValidScenario(ops) {
   const bQProof = quoteTree.proof(bQIdx);
   const sQProof = quoteTree.proof(sQIdx);
 
-  const buyerQuoteNullifier = ops.quoteNullifier(buyerQuoteComm, buyerQuoteSalt);
-  const sellerQuoteNullifier = ops.quoteNullifier(sellerQuoteComm, sellerQuoteSalt);
+  const buyerQuoteNullifier = ops.quoteNullifier(buyerQuoteComm, buyerCancelSecret);
+  const sellerQuoteNullifier = ops.quoteNullifier(sellerQuoteComm, sellerCancelSecret);
 
-  // Note-bound nullifiers & deterministic next salts
-  const buyerNullifier = ops.noteNullifier(buyerDeskId, buyerOldSalt, bOldNote);
-  const sellerNullifier = ops.noteNullifier(sellerDeskId, sellerOldSalt, sOldNote);
+  // Unlinkable note-bound nullifiers (using note_secret, NEVER salt_comm)
+  const buyerNullifier = ops.noteNullifier(buyerDeskId, buyerOldSecret, bOldNote);
+  const sellerNullifier = ops.noteNullifier(sellerDeskId, sellerOldSecret, sOldNote);
 
-  const buyerNewSalt = ops.deriveNextNoteSalt(buyerOldSalt, buyerQuoteSalt);
-  const sellerNewSalt = ops.deriveNextNoteSalt(sellerOldSalt, sellerQuoteSalt);
+  // Deterministic post-trade secrets & salt commitments (nonce = 1)
+  const buyerNewSecret = ops.deriveNextNoteSecret(buyerOldSecret, buyerBodySalt);
+  const sellerNewSecret = ops.deriveNextNoteSecret(sellerOldSecret, sellerBodySalt);
+  const buyerNewSaltComm = ops.deriveNextSaltComm(buyerNewSecret);
+  const sellerNewSaltComm = ops.deriveNextSaltComm(sellerNewSecret);
 
-  const newBuyerNote = ops.noteCommitment(
-    buyerDeskId, buyerOldQuote - notional, buyerOldBase + fillSize, buyerNewSalt
-  );
-  const newSellerNote = ops.noteCommitment(
-    sellerDeskId, sellerOldQuote + notional, sellerOldBase - fillSize, sellerNewSalt
-  );
+  const bNewQ = (buyerOldQuote - notional + BN254_FR_MODULUS) % BN254_FR_MODULUS;
+  const bNewB = (buyerOldBase + fillSize) % BN254_FR_MODULUS;
+  const sNewQ = (sellerOldQuote + notional) % BN254_FR_MODULUS;
+  const sNewB = (sellerOldBase - fillSize + BN254_FR_MODULUS) % BN254_FR_MODULUS;
+
+  const newBuyerNote = ops.noteCommitment(buyerDeskId, bNewQ, bNewB, buyerNewSaltComm);
+  const newSellerNote = ops.noteCommitment(sellerDeskId, sNewQ, sNewB, sellerNewSaltComm);
 
   const toStr = (v) => BigInt(v).toString();
   return {
@@ -112,8 +148,8 @@ function makeValidScenario(ops) {
     epoch_id: toStr(epochId),
     buyer_quote_nullifier: toStr(buyerQuoteNullifier),
     seller_quote_nullifier: toStr(sellerQuoteNullifier),
-    oracle_min_price: toStr(oracleMinPrice),
-    oracle_max_price: toStr(oracleMaxPrice),
+    proof_min_price: toStr(proofMinPrice),
+    proof_max_price: toStr(proofMaxPrice),
     buyer_nullifier: toStr(buyerNullifier),
     seller_nullifier: toStr(sellerNullifier),
     new_buyer_note: toStr(newBuyerNote),
@@ -123,10 +159,12 @@ function makeValidScenario(ops) {
     buyer_pk_hash: toStr(buyerPkHash),
     buyer_limit_price: toStr(buyerLimitPrice),
     buyer_size: toStr(buyerSize),
-    buyer_quote_salt: toStr(buyerQuoteSalt),
+    buyer_body_salt: toStr(buyerBodySalt),
+    buyer_cancel_secret: toStr(buyerCancelSecret),
     buyer_old_quote_bal: toStr(buyerOldQuote),
     buyer_old_base_bal: toStr(buyerOldBase),
-    buyer_old_note_salt: toStr(buyerOldSalt),
+    buyer_old_note_secret: toStr(buyerOldSecret),
+    buyer_old_note_nonce: toStr(buyerOldNonce),
     buyer_bal_path: bBalProof.pathElements.map(toStr),
     buyer_bal_indices: bBalProof.pathIndices.map((x) => x.toString()),
     buyer_asp_path: bAspProof.pathElements.map(toStr),
@@ -138,10 +176,12 @@ function makeValidScenario(ops) {
     seller_pk_hash: toStr(sellerPkHash),
     seller_limit_price: toStr(sellerLimitPrice),
     seller_size: toStr(sellerSize),
-    seller_quote_salt: toStr(sellerQuoteSalt),
+    seller_body_salt: toStr(sellerBodySalt),
+    seller_cancel_secret: toStr(sellerCancelSecret),
     seller_old_quote_bal: toStr(sellerOldQuote),
     seller_old_base_bal: toStr(sellerOldBase),
-    seller_old_note_salt: toStr(sellerOldSalt),
+    seller_old_note_secret: toStr(sellerOldSecret),
+    seller_old_note_nonce: toStr(sellerOldNonce),
     seller_bal_path: sBalProof.pathElements.map(toStr),
     seller_bal_indices: sBalProof.pathIndices.map((x) => x.toString()),
     seller_asp_path: sAspProof.pathElements.map(toStr),
@@ -150,23 +190,11 @@ function makeValidScenario(ops) {
     seller_quote_indices: sQProof.pathIndices.map((x) => x.toString()),
 
     exec_price: toStr(execPrice),
+    mid_rem: toStr(midRem),
     fill_size: toStr(fillSize),
     notional: toStr(notional),
     notional_rem: toStr(notionalRem),
   };
-}
-
-function rebuildQuoteTree(ops, input, bComm, sComm) {
-  const qt = new PoseidonMerkleTree(QUOTE_TREE_DEPTH, ops.hash2);
-  const bi = qt.insert(bComm).index;
-  const si = qt.insert(sComm).index;
-  input.quote_root = qt.root().toString();
-  input.buyer_quote_path = qt.proof(bi).pathElements.map((x) => x.toString());
-  input.buyer_quote_indices = qt.proof(bi).pathIndices.map((x) => x.toString());
-  input.seller_quote_path = qt.proof(si).pathElements.map((x) => x.toString());
-  input.seller_quote_indices = qt.proof(si).pathIndices.map((x) => x.toString());
-  input.buyer_quote_nullifier = ops.quoteNullifier(bComm, BigInt(input.buyer_quote_salt)).toString();
-  input.seller_quote_nullifier = ops.quoteNullifier(sComm, BigInt(input.seller_quote_salt)).toString();
 }
 
 async function expectCircuitReject(name, input) {
@@ -177,7 +205,7 @@ async function expectCircuitReject(name, input) {
     threw = true;
   }
   if (!threw) {
-    throw new Error(`SECURITY FAILURE: Attack "${name}" was ACCEPTED by DarkRFQSettle v2 circuit!`);
+    throw new Error(`SECURITY FAILURE: Attack "${name}" was ACCEPTED by DarkRFQSettle v3 circuit!`);
   }
   console.log(`  [PASS - REJECTED] ${name}`);
 }
@@ -187,7 +215,7 @@ async function main() {
   const ops = createPoseidonOps(poseidon);
   const vk = JSON.parse(fs.readFileSync(VK_PATH, 'utf8'));
 
-  console.log('=== 1. Valid Unlinkable Institutional Dark RFQ Settlement (v2) ===');
+  console.log('=== 1. Valid Institutional Dark RFQ Settlements (v3 Hardened) ===');
   const validInput = makeValidScenario(ops);
 
   const times = [];
@@ -201,147 +229,194 @@ async function main() {
     lastPubs = res.publicSignals;
   }
   const verified = await snarkjs.groth16.verify(vk, lastPubs, lastProof);
-  if (!verified) throw new Error('Valid proof failed snarkjs.groth16.verify!');
+  if (!verified) throw new Error('Valid v3 proof #1 failed snarkjs.groth16.verify!');
   if (lastPubs.length !== 12) throw new Error(`Expected 12 public signals, got ${lastPubs.length}`);
-  console.log(`  [PASS] Valid v2 settlement proved in [${times.join('ms, ')}ms], verified=true, publicSignals=12`);
+  console.log(
+    `  [PASS] Valid #1 (even midpoint, buyer_size < seller_size): [${times.join('ms, ')}ms], verified=true, publicSignals=12`
+  );
 
-  console.log('\n=== 2. Adversarial Circuit Soundness Suite (11 Attacks) ===');
-
-  // Attack 1: Insufficient buyer margin + Fr wrap-around
+  // Valid #2: Odd-sum midpoint (mid_rem = 1) + seller_size < buyer_size branch
   {
-    const bad = makeValidScenario(ops);
-    const fill = 150_000_000n;
-    const ep = BigInt(bad.exec_price);
-    const notl = (fill * ep) / PRICE_SCALE;
-    const rem = (fill * ep) % PRICE_SCALE;
-    bad.buyer_size = fill.toString();
-    bad.seller_size = fill.toString();
-    bad.fill_size = fill.toString();
-    bad.notional = notl.toString();
-    bad.notional_rem = rem.toString();
-    const bComm = ops.fullBoundQuoteCommitment(1001n, 0n, BigInt(bad.buyer_limit_price), fill, BigInt(bad.buyer_quote_salt), 1n);
-    const sComm = ops.fullBoundQuoteCommitment(2002n, 1n, BigInt(bad.seller_limit_price), fill, BigInt(bad.seller_quote_salt), 1n);
-    rebuildQuoteTree(ops, bad, bComm, sComm);
-    const bNewSalt = ops.deriveNextNoteSalt(BigInt(bad.buyer_old_note_salt), BigInt(bad.buyer_quote_salt));
-    const wrapped = (BigInt(bad.buyer_old_quote_bal) - notl + BN254_FR_MODULUS) % BN254_FR_MODULUS;
-    bad.new_buyer_note = ops.noteCommitment(1001n, wrapped, fill, bNewSalt).toString();
-    await expectCircuitReject('Attack 1: Insufficient buyer margin + Fr wrap-around underflow', bad);
+    const oddInput = makeValidScenario(ops, {
+      buyerLimitPrice: 85_500_001n,
+      sellerLimitPrice: 83_500_000n,
+      buyerSize: 70_000_000n,
+      sellerSize: 45_000_000n,
+    });
+    const res = await snarkjs.groth16.fullProve(oddInput, WASM_PATH, ZKEY_PATH);
+    const ok = await snarkjs.groth16.verify(vk, res.publicSignals, res.proof);
+    if (!ok) throw new Error('Valid v3 proof #2 (odd midpoint + seller_smaller) failed!');
+    console.log(
+      `  [PASS] Valid #2 (odd midpoint mid_rem=1, seller_size < buyer_size): verified=true`
+    );
   }
 
-  // Attack 2: Insufficient seller inventory
+  console.log('\n=== 2. Adversarial Circuit Soundness Suite (20 Attacks) ===');
+
+  // Attack 1: Tampered salt_comm (wrong note_nonce)
   {
     const bad = makeValidScenario(ops);
-    const fill = 110_000_000n;
-    const ep = BigInt(bad.exec_price);
-    const notl = (fill * ep) / PRICE_SCALE;
-    const rem = (fill * ep) % PRICE_SCALE;
-    bad.buyer_size = fill.toString();
-    bad.seller_size = fill.toString();
-    bad.fill_size = fill.toString();
-    bad.notional = notl.toString();
-    bad.notional_rem = rem.toString();
-    const bComm = ops.fullBoundQuoteCommitment(1001n, 0n, BigInt(bad.buyer_limit_price), fill, BigInt(bad.buyer_quote_salt), 1n);
-    const sComm = ops.fullBoundQuoteCommitment(2002n, 1n, BigInt(bad.seller_limit_price), fill, BigInt(bad.seller_quote_salt), 1n);
-    rebuildQuoteTree(ops, bad, bComm, sComm);
-    await expectCircuitReject('Attack 2: Insufficient seller base balance', bad);
+    bad.buyer_old_note_nonce = '999999';
+    await expectCircuitReject('Attack 1: Tampered salt_comm (wrong note_nonce)', bad);
   }
 
-  // Attack 3: Execution price exceeds oracle collar
+  // Attack 2: Wrong note_secret
   {
     const bad = makeValidScenario(ops);
-    const ep = 93_000_000n;
-    const fill = BigInt(bad.fill_size);
-    const notl = (fill * ep) / PRICE_SCALE;
-    const rem = (fill * ep) % PRICE_SCALE;
-    bad.buyer_limit_price = 95_000_000n.toString();
-    bad.exec_price = ep.toString();
-    bad.notional = notl.toString();
-    bad.notional_rem = rem.toString();
-    const bComm = ops.fullBoundQuoteCommitment(1001n, 0n, 95_000_000n, fill, BigInt(bad.buyer_quote_salt), 1n);
-    const sComm = ops.fullBoundQuoteCommitment(2002n, 1n, BigInt(bad.seller_limit_price), BigInt(bad.seller_size), BigInt(bad.seller_quote_salt), 1n);
-    rebuildQuoteTree(ops, bad, bComm, sComm);
-    await expectCircuitReject('Attack 3: Execution price exceeds RedStone oracle collar', bad);
+    bad.buyer_old_note_secret = '12345678901234567890';
+    await expectCircuitReject('Attack 2: Wrong note_secret (cannot spend without secret preimage)', bad);
   }
 
-  // Attack 4: Buyer limit price violation
+  // Attack 3: Zero note_secret even if committed in BalTree
+  {
+    const bad = makeValidScenario(ops, { buyerOldSecret: 0n });
+    await expectCircuitReject('Attack 3: Zero note_secret rejected by IsZero guard', bad);
+  }
+
+  // Attack 4: Non-midpoint exec_price (valid within limits & collar, but biased +0.5 toward seller)
+  {
+    const bad = makeValidScenario(ops, {
+      execPrice: 85_000_000n,
+      midRem: 0n,
+    });
+    await expectCircuitReject('Attack 4: Non-midpoint exec_price manipulation blocked', bad);
+  }
+
+  // Attack 5: Non-boolean mid_rem (mid_rem = 2 shifting exec_price by -1)
+  {
+    const bad = makeValidScenario(ops, {
+      execPrice: 84_499_999n,
+      midRem: 2n,
+    });
+    await expectCircuitReject('Attack 5: Non-boolean mid_rem (=2) blocked', bad);
+  }
+
+  // Attack 6: 1-stroop dust fill (fill_size = 1 < min(buyer_size, seller_size))
+  {
+    const bad = makeValidScenario(ops, { fillSize: 1n });
+    await expectCircuitReject('Attack 6: 1-stroop dust fill blocked by min(buyer_size, seller_size)', bad);
+  }
+
+  // Attack 7: Over-fill (fill_size = 55M > min(50M, 60M))
+  {
+    const bad = makeValidScenario(ops, { fillSize: 55_000_000n });
+    await expectCircuitReject('Attack 7: Over-fill exceeding min(buyer_size, seller_size) blocked', bad);
+  }
+
+  // Attack 8: Side-swap (buyer commits SELL side=1 instead of BUY side=0)
+  {
+    const bad = makeValidScenario(ops, { buyerSide: 1n });
+    await expectCircuitReject('Attack 8: Side-swap (buyer quote committed as SELL) blocked', bad);
+  }
+
+  // Attack 9: Wrong epoch_id in bound quote commitment (cross-epoch replay)
+  {
+    const bad = makeValidScenario(ops, { buyerQuoteEpoch: 2n });
+    await expectCircuitReject('Attack 9: Cross-epoch bound quote replay (epoch 2 in epoch 1) blocked', bad);
+  }
+
+  // Attack 10: Wrong cancel_secret (nullifier spoofing)
   {
     const bad = makeValidScenario(ops);
-    const highExec = 86_000_000n;
-    const fill = BigInt(bad.fill_size);
-    const notl = (fill * highExec) / PRICE_SCALE;
-    bad.exec_price = highExec.toString();
-    bad.notional = notl.toString();
-    bad.notional_rem = ((fill * highExec) % PRICE_SCALE).toString();
-    await expectCircuitReject('Attack 4: Execution price violates buyer sealed limit price', bad);
+    bad.buyer_cancel_secret = '7777777777777777';
+    await expectCircuitReject('Attack 10: Wrong cancel_secret / forged quote_nullifier blocked', bad);
   }
 
-  // Attack 5: Seller limit price violation
-  {
-    const bad = makeValidScenario(ops);
-    const lowExec = 83_000_000n;
-    const fill = BigInt(bad.fill_size);
-    const notl = (fill * lowExec) / PRICE_SCALE;
-    bad.exec_price = lowExec.toString();
-    bad.notional = notl.toString();
-    bad.notional_rem = ((fill * lowExec) % PRICE_SCALE).toString();
-    await expectCircuitReject('Attack 5: Execution price violates seller sealed limit price', bad);
-  }
-
-  // Attack 6: Non-ASP rogue institution
+  // Attack 11: Non-ASP / revoked institution (wrong pk_hash)
   {
     const bad = makeValidScenario(ops);
     bad.buyer_pk_hash = '123456789';
-    await expectCircuitReject('Attack 6: Non-ASP unauthorized institution rejected', bad);
+    await expectCircuitReject('Attack 11: Non-ASP / revoked institution rejected', bad);
   }
 
-  // Attack 7: Wash-trading / self-settlement
+  // Attack 12: Wash trading / self-settlement
   {
-    const bad = makeValidScenario(ops);
-    bad.seller_desk_id = bad.buyer_desk_id;
-    await expectCircuitReject('Attack 7: Self-trade / wash-trading rejected', bad);
+    const bad = makeValidScenario(ops, { sellerDeskId: 1001n });
+    await expectCircuitReject('Attack 12: Self-trade / wash trading rejected', bad);
   }
 
-  // Attack 8: Uncommitted quote forgery (not in Quote Merkle Tree)
+  // Attack 13: Buyer balance underflow + BN254 Fr wrap-around
   {
-    const bad = makeValidScenario(ops);
-    bad.quote_root = '999999999999';
-    await expectCircuitReject('Attack 8: Uncommitted quote outside Quote Merkle Tree rejected', bad);
+    const bad = makeValidScenario(ops, {
+      buyerSize: 150_000_000n,
+      sellerSize: 150_000_000n,
+      sellerOldBase: 200_000_000n,
+    });
+    await expectCircuitReject('Attack 13: Buyer margin underflow / Fr wrap-around blocked', bad);
   }
 
-  // Attack 9: Zero fill size
+  // Attack 14: Seller insufficient base balance
   {
-    const bad = makeValidScenario(ops);
-    bad.fill_size = '0';
-    bad.notional = '0';
-    bad.notional_rem = '0';
-    await expectCircuitReject('Attack 9: Zero fill size dust settlement', bad);
+    const bad = makeValidScenario(ops, {
+      buyerOldQuote: 2_000_000_000n,
+      buyerSize: 110_000_000n,
+      sellerSize: 110_000_000n,
+      sellerOldBase: 100_000_000n,
+    });
+    await expectCircuitReject('Attack 14: Seller base balance underflow blocked', bad);
   }
 
-  // Attack 10: Value conservation violation (+1 inflated base)
+  // Attack 15: 64-bit balance overflow (buyer_old_base_bal + fill_size >= 2^64)
   {
-    const bad = makeValidScenario(ops);
-    const bNewSalt = ops.deriveNextNoteSalt(BigInt(bad.buyer_old_note_salt), BigInt(bad.buyer_quote_salt));
-    bad.new_buyer_note = ops
-      .noteCommitment(1001n, BigInt(bad.buyer_old_quote_bal) - BigInt(bad.notional), BigInt(bad.fill_size) + 1n, bNewSalt)
-      .toString();
-    await expectCircuitReject('Attack 10: Value conservation violation (+1 inflated base)', bad);
+    const maxU64 = (1n << 64n) - 1n;
+    const bad = makeValidScenario(ops, {
+      buyerOldBase: maxU64 - 10n,
+    });
+    await expectCircuitReject('Attack 15: Post-trade 64-bit balance overflow blocked', bad);
   }
 
-  // Attack 11: Malicious matchmaker tries to brick buyer funds by swapping new_note_salt to old_note_salt!
+  // Attack 16: Oracle collar breach (midpoint exceeds proof_max_price)
+  {
+    const bad = makeValidScenario(ops, {
+      buyerLimitPrice: 95_000_000n,
+      sellerLimitPrice: 91_000_000n,
+      // midpoint = 93_000_000 > proofMaxPrice = 88_725_000
+    });
+    await expectCircuitReject('Attack 16: Midpoint execution price exceeds oracle collar', bad);
+  }
+
+  // Attack 17: Non-boolean Merkle path index
   {
     const bad = makeValidScenario(ops);
+    bad.buyer_bal_indices[0] = '2';
+    await expectCircuitReject('Attack 17: Non-boolean Merkle path index (=2) blocked', bad);
+  }
+
+  // Attack 18: Uncrossed book (buyer_limit_price < seller_limit_price)
+  {
+    const bad = makeValidScenario(ops, {
+      buyerLimitPrice: 83_500_000n,
+      sellerLimitPrice: 85_500_000n,
+    });
+    await expectCircuitReject('Attack 18: Uncrossed book (buyer_limit < seller_limit) blocked', bad);
+  }
+
+  // Attack 19: Malicious matchmaker tries to substitute post-trade salt_comm to lock buyer funds
+  {
+    const bad = makeValidScenario(ops);
+    const oldSaltComm = ops.saltCommitment(
+      BigInt(bad.buyer_old_note_secret),
+      BigInt(bad.buyer_old_note_nonce)
+    );
     bad.new_buyer_note = ops
       .noteCommitment(
         1001n,
         BigInt(bad.buyer_old_quote_bal) - BigInt(bad.notional),
         BigInt(bad.fill_size),
-        BigInt(bad.buyer_old_note_salt) // Malicious salt reuse attempt!
+        oldSaltComm
       )
       .toString();
-    await expectCircuitReject('Attack 11: Malicious matchmaker post-trade salt bricking blocked', bad);
+    await expectCircuitReject('Attack 19: Matchmaker post-trade salt substitution blocked', bad);
   }
 
-  console.log('\n=== ALL V2 CIRCUIT TESTS (1 VALID + 11 ADVERSARIAL ATTACKS) PASSED! ===');
+  // Attack 20: Forged quote nullifier (valid quote + cancel_secret, tampered public quote_nullifier)
+  {
+    const bad = makeValidScenario(ops);
+    bad.buyer_quote_nullifier = '1234567890123456789';
+    await expectCircuitReject('Attack 20: Forged public buyer_quote_nullifier rejected', bad);
+  }
+
+  console.log('\n=== ALL V3 CIRCUIT TESTS (2 VALID + 20 ADVERSARIAL = 22 SCENARIOS) PASSED! ===');
   process.exit(0);
 }
 

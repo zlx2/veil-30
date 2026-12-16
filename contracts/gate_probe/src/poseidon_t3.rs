@@ -4,7 +4,6 @@
 
 pub const POSEIDON_T3_ROUNDS_F: u32 = 8;
 pub const POSEIDON_T3_ROUNDS_P: u32 = 57;
-pub const POSEIDON_T3_TOTAL_ROUNDS: usize = 65;
 
 pub const POSEIDON_T3_MDS: [[[u8; 32]; 3]; 3] = [
     [

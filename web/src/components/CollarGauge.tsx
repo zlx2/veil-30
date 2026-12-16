@@ -1,10 +1,11 @@
 import React from 'react';
 import { Check, AlertTriangle } from 'lucide-react';
 import type { LiveOracleCollar } from '../lib/stellar';
-import { formatFixed7 } from '../lib/crypto';
+import { formatAgeCompact, formatFixed7 } from '../lib/crypto';
 
 interface CollarGaugeProps {
   collar: LiveOracleCollar | null;
+  ledgerCloseSec?: number;
   buyerLimitPrice: bigint;
   sellerLimitPrice: bigint;
   execPrice: bigint;
@@ -12,8 +13,14 @@ interface CollarGaugeProps {
   proofMaxPrice: bigint;
 }
 
+/**
+ * Compact embedded RedStone ±5% oracle collar band rendered inside the
+ * Protocol 30 Veil column — shows live ±5% ceiling/floor, ±3.5% ZK sub-collar,
+ * sealed ASK/BID spread, live oracle age, and verified clearing midpoint.
+ */
 export const CollarGauge: React.FC<CollarGaugeProps> = ({
   collar,
+  ledgerCloseSec,
   buyerLimitPrice,
   sellerLimitPrice,
   execPrice,
@@ -22,9 +29,9 @@ export const CollarGauge: React.FC<CollarGaugeProps> = ({
 }) => {
   if (!collar) {
     return (
-      <div className="veil-surface rounded-xl h-28 flex items-center justify-center gap-2 text-xs text-zinc-300">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-        Syncing live RedStone XLM/USD oracle…
+      <div className="py-5 flex items-center justify-center gap-2 text-xs text-[#98a1b0]">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/80 animate-pulse" />
+        Syncing live RedStone XLM/USD collar…
       </div>
     );
   }
@@ -48,58 +55,56 @@ export const CollarGauge: React.FC<CollarGaugeProps> = ({
   const crosses = buyerLimitPrice >= sellerLimitPrice;
   const validMatch = crosses && execPrice >= proofMinPrice && execPrice <= proofMaxPrice;
 
+  const effectiveOracleSec = Math.floor(
+    Number(
+      collar.oraclePackageTsMs < collar.oracleWriteTsMs
+        ? collar.oraclePackageTsMs
+        : collar.oracleWriteTsMs
+    ) / 1000
+  );
+  const refNowSec = ledgerCloseSec || Math.floor(Date.now() / 1000);
+  const oracleAgeSec = Math.max(0, refNowSec - effectiveOracleSec);
+
   return (
-    <div className="veil-surface rounded-xl p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-7">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          <span className="text-sm font-medium text-white tracking-tight">
-            RedStone ±5% Oracle Collar
-          </span>
-          <div className="hidden sm:flex items-center gap-4 text-xs text-zinc-300">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-3 rounded-full bg-white/30" />
-              ±5% Live Band
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-3 rounded-full bg-emerald-400/60" />
-              ±3.5% ZK Sub-Collar
-            </span>
-          </div>
-        </div>
+    <div>
+      <div className="flex items-center justify-between gap-2 mb-5">
+        <span className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#7c8594]">
+          RedStone ±5% · {formatAgeCompact(oracleAgeSec)}
+        </span>
 
         {validMatch ? (
-          <span className="inline-flex items-center gap-1.5 text-xs font-mono text-white tabular-nums">
-            <Check className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Midpoint {formatFixed7(execPrice, 4)} XLM</span>
+          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-400 tabular-nums">
+            <Check className="h-3 w-3" />
+            <span>Inside Collar</span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1.5 text-xs font-mono text-rose-400">
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>{crosses ? 'Outside Collar' : 'No Cross'}</span>
+          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-rose-400">
+            <AlertTriangle className="h-3 w-3" />
+            <span>{crosses ? 'Collar Breach' : 'No Cross'}</span>
           </span>
         )}
       </div>
 
-      {/* Monochrome Precision Track */}
-      <div className="relative h-9 flex items-center select-none mx-1">
-        <div className="absolute inset-x-0 h-2 rounded-full bg-white/[0.1]" />
+      {/* Sleek Precision Track */}
+      <div className="relative h-7 flex items-center select-none mx-0.5">
+        <div className="absolute inset-x-0 h-[5px] rounded-full bg-white/[0.07]" />
 
         {/* Outer ±5% Live Band */}
         <div
-          className="absolute h-2 rounded-full bg-white/[0.22]"
+          className="absolute h-[5px] rounded-full bg-white/[0.15]"
           style={{ left: `${liveMinPct}%`, width: `${Math.max(1, liveMaxPct - liveMinPct)}%` }}
         />
 
         {/* Inner ±3.5% ZK Sub-Collar */}
         <div
-          className="absolute h-2 rounded-full bg-emerald-400/35"
+          className="absolute h-[5px] rounded-full bg-emerald-400/30"
           style={{ left: `${proofMinPct}%`, width: `${Math.max(1, proofMaxPct - proofMinPct)}%` }}
         />
 
         {/* Crossed Spread Segment */}
         {crosses && (
           <div
-            className="absolute h-2 rounded-full bg-emerald-400/70"
+            className="absolute h-[5px] rounded-full bg-emerald-400/65"
             style={{
               left: `${Math.min(sellerPct, buyerPct)}%`,
               width: `${Math.max(0.8, Math.abs(buyerPct - sellerPct))}%`,
@@ -107,62 +112,50 @@ export const CollarGauge: React.FC<CollarGaugeProps> = ({
           />
         )}
 
-        {/* Fair Price Center Tick */}
+        {/* Fair Center Tick */}
         <div
-          className="absolute -translate-x-1/2 h-4 w-px bg-white/40"
+          className="absolute -translate-x-1/2 h-3 w-px bg-white/30"
           style={{ left: `${fairPct}%` }}
         />
 
-        {/* Seller Ask Marker */}
+        {/* Ask Tick */}
         <div
           className="absolute -translate-x-1/2 flex flex-col items-center transition-all duration-100"
           style={{ left: `${sellerPct}%` }}
         >
-          <span className="text-xs font-medium text-zinc-200 -mt-7 tracking-wide">ASK</span>
-          <div className="h-3.5 w-0.5 bg-zinc-300 rounded-full mt-1" />
+          <span className="font-mono text-[10px] text-[#98a1b0] -mt-6">ASK</span>
+          <div className="h-2.5 w-px bg-[#98a1b0] mt-0.5" />
         </div>
 
-        {/* Buyer Bid Marker */}
+        {/* Bid Tick */}
         <div
           className="absolute -translate-x-1/2 flex flex-col items-center transition-all duration-100"
           style={{ left: `${buyerPct}%` }}
         >
-          <span className="text-xs font-medium text-white -mt-7 tracking-wide">BID</span>
-          <div className="h-3.5 w-0.5 bg-white rounded-full mt-1" />
+          <span className="font-mono text-[10px] text-[#dce1ea] -mt-6">BID</span>
+          <div className="h-2.5 w-px bg-[#dce1ea] mt-0.5" />
         </div>
 
-        {/* Midpoint Indicator */}
+        {/* Midpoint Dot */}
         <div
           className="absolute -translate-x-1/2 z-10 transition-all duration-100"
           style={{ left: `${execPct}%` }}
         >
           <div
-            className={`h-3.5 w-3.5 rounded-full border-2 ${
+            className={`h-2.5 w-2.5 rounded-full border-2 ${
               validMatch
-                ? 'bg-emerald-400 border-[#09090b] shadow-[0_0_0_2px_rgba(52,211,153,0.35)]'
-                : 'bg-rose-400 border-[#09090b]'
+                ? 'bg-emerald-400 border-[#0c0f14] shadow-[0_0_0_2px_rgba(52,211,153,0.28)]'
+                : 'bg-rose-400 border-[#0c0f14]'
             }`}
           />
         </div>
       </div>
 
-      {/* Calibrated Bottom Numeric Scale */}
-      <div className="relative h-5 mt-2 mx-1 font-mono text-xs text-zinc-300 tabular-nums select-none">
-        <span className="absolute -translate-x-1/2 text-zinc-400" style={{ left: `${liveMinPct}%` }}>
-          {formatFixed7(collar.minPrice, 3)}
-        </span>
-        <span className="hidden sm:inline absolute -translate-x-1/2 text-zinc-400" style={{ left: `${proofMinPct}%` }}>
-          {formatFixed7(proofMinPrice, 3)}
-        </span>
-        <span className="absolute -translate-x-1/2 text-white font-medium" style={{ left: `${fairPct}%` }}>
-          Fair {formatFixed7(collar.fairPrice, 3)}
-        </span>
-        <span className="hidden sm:inline absolute -translate-x-1/2 text-zinc-400" style={{ left: `${proofMaxPct}%` }}>
-          {formatFixed7(proofMaxPrice, 3)}
-        </span>
-        <span className="absolute -translate-x-1/2 text-zinc-400" style={{ left: `${liveMaxPct}%` }}>
-          {formatFixed7(collar.maxPrice, 3)}
-        </span>
+      {/* Compact Numeric Floor / Fair / Ceiling */}
+      <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] tabular-nums select-none">
+        <span className="text-[#7c8594]">{formatFixed7(collar.minPrice, 3)}</span>
+        <span className="text-[#cbd2de]">Fair {formatFixed7(collar.fairPrice, 3)} XLM</span>
+        <span className="text-[#7c8594]">{formatFixed7(collar.maxPrice, 3)}</span>
       </div>
     </div>
   );

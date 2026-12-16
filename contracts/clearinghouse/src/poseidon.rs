@@ -89,45 +89,70 @@ impl PoseidonEngine {
         Ok(state.get(0).unwrap())
     }
 
+    /// ASP leaf: H2(desk_id, pk_hash)
     pub fn asp_leaf(&self, desk_id: u64, pk_hash: &U256) -> Result<U256, VeilError> {
         let d = U256::from_u128(&self.env, desk_id as u128);
         self.hash2(&d, pk_hash)
     }
 
+    /// Hiding salt commitment: H2(note_secret, note_nonce)
+    pub fn salt_commitment(
+        &self,
+        note_secret: &U256,
+        note_nonce: &U256,
+    ) -> Result<U256, VeilError> {
+        self.hash2(note_secret, note_nonce)
+    }
+
+    /// Ownership- and epoch-bound quote commitment:
+    /// H2(H2(desk_id, epoch_id), quote_body_comm)
     pub fn bound_quote_comm(
         &self,
         desk_id: u64,
+        epoch_id: u64,
         quote_body_comm: &U256,
     ) -> Result<U256, VeilError> {
         let d = U256::from_u128(&self.env, desk_id as u128);
-        self.hash2(&d, quote_body_comm)
+        let e = U256::from_u128(&self.env, epoch_id as u128);
+        let tag = self.hash2(&d, &e)?;
+        self.hash2(&tag, quote_body_comm)
     }
 
+    /// Quote nullifier: H2(bound_quote_comm, cancel_secret)
+    pub fn quote_nullifier(
+        &self,
+        bound_quote_comm: &U256,
+        cancel_secret: &U256,
+    ) -> Result<U256, VeilError> {
+        self.hash2(bound_quote_comm, cancel_secret)
+    }
+
+    /// Shielded note commitment: H2(H2(desk_id, quote_bal), H2(base_bal, salt_comm))
     pub fn note_commitment(
         &self,
         desk_id: u64,
         quote_bal: u64,
         base_bal: u64,
-        note_salt: &U256,
+        salt_comm: &U256,
     ) -> Result<U256, VeilError> {
         let d = U256::from_u128(&self.env, desk_id as u128);
         let q = U256::from_u128(&self.env, quote_bal as u128);
         let b = U256::from_u128(&self.env, base_bal as u128);
         let h_left = self.hash2(&d, &q)?;
-        let h_right = self.hash2(&b, note_salt)?;
+        let h_right = self.hash2(&b, salt_comm)?;
         self.hash2(&h_left, &h_right)
     }
 
-    /// Note-bound nullifier: H2(H2(desk_id, note_salt), note_commitment)
-    /// Prevents cross-note nullifier collisions even under repeated salts.
+    /// Unlinkable note-bound spending nullifier: H2(H2(desk_id, note_secret), note_commitment)
+    /// Computed ONLY inside DarkRFQSettle.circom and withdraw_margin (NEVER during deposit_margin).
     pub fn note_nullifier(
         &self,
         desk_id: u64,
-        note_salt: &U256,
+        note_secret: &U256,
         note_commitment: &U256,
     ) -> Result<U256, VeilError> {
         let d = U256::from_u128(&self.env, desk_id as u128);
-        let inner = self.hash2(&d, note_salt)?;
+        let inner = self.hash2(&d, note_secret)?;
         self.hash2(&inner, note_commitment)
     }
 }

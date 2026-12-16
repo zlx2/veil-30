@@ -73,6 +73,10 @@ pub struct MintEvent {
     pub amount: i128,
 }
 
+fn extend_instance(env: &Env) {
+    env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_BUMP);
+}
+
 fn read_balance(env: &Env, addr: &Address) -> i128 {
     env.storage()
         .persistent()
@@ -96,13 +100,23 @@ fn write_total_supply(env: &Env, supply: i128) {
         .extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
 }
 
-/// Demo Institutional Tokenized U.S. Treasury Bill (`tUSTB`, $1.00 par, 7 decimals)
-/// Implements SEP-41 TokenInterface with full CAP-84 `MuxedAddress` (`W...`) & Soroban TTL support.
+/// Demo Institutional Tokenized U.S. Treasury Bill (`tUSTB`, $1.00 par, 7 decimals).
+/// Implements complete SEP-41 TokenInterface (`burn_from` included) with CAP-84 `MuxedAddress`
+/// (`W...`/`M...`) and Protocol 30 instance + persistent TTL hardening.
 #[contract]
 pub struct DemoTreasuryToken;
 
 #[contractimpl]
 impl DemoTreasuryToken {
+    /// Permissionless TTL refresher keeping contract instance and total supply live.
+    pub fn extend_ttl(env: Env) {
+        extend_instance(&env);
+        let pstore = env.storage().persistent();
+        if pstore.has(&TokenKey::TotalSupply) {
+            pstore.extend_ttl(&TokenKey::TotalSupply, TTL_THRESHOLD, TTL_BUMP);
+        }
+    }
+
     pub fn decimals(_env: Env) -> u32 {
         7
     }
@@ -153,6 +167,8 @@ impl DemoTreasuryToken {
             return Err(TokenError::InvalidExpirationLedger);
         }
         from.require_auth();
+        extend_instance(&env);
+
         let key = TokenKey::Allowance(from.clone(), spender.clone());
         env.storage().temporary().set(
             &key,
@@ -188,6 +204,7 @@ impl DemoTreasuryToken {
             return Err(TokenError::InvalidAmount);
         }
         from.require_auth();
+        extend_instance(&env);
 
         let to_addr = to.address();
         let to_muxed_id = to.id();
@@ -223,6 +240,7 @@ impl DemoTreasuryToken {
             return Err(TokenError::InvalidAmount);
         }
         spender.require_auth();
+        extend_instance(&env);
 
         let allowed = Self::allowance(env.clone(), from.clone(), spender.clone());
         if allowed < amount {
@@ -263,10 +281,51 @@ impl DemoTreasuryToken {
             return Err(TokenError::InvalidAmount);
         }
         from.require_auth();
+        extend_instance(&env);
+
         let from_bal = read_balance(&env, &from);
         if from_bal < amount {
             return Err(TokenError::InsufficientBalance);
         }
+        write_balance(&env, &from, from_bal - amount);
+        let supply = Self::total_supply(env.clone());
+        write_total_supply(&env, supply - amount);
+
+        BurnEvent { from, amount }.publish(&env);
+        Ok(())
+    }
+
+    pub fn burn_from(
+        env: Env,
+        spender: Address,
+        from: Address,
+        amount: i128,
+    ) -> Result<(), TokenError> {
+        if amount < 0 {
+            return Err(TokenError::InvalidAmount);
+        }
+        spender.require_auth();
+        extend_instance(&env);
+
+        let allowed = Self::allowance(env.clone(), from.clone(), spender.clone());
+        if allowed < amount {
+            return Err(TokenError::InsufficientAllowance);
+        }
+        let from_bal = read_balance(&env, &from);
+        if from_bal < amount {
+            return Err(TokenError::InsufficientBalance);
+        }
+
+        let key = TokenKey::Allowance(from.clone(), spender);
+        if let Some(mut val) = env
+            .storage()
+            .temporary()
+            .get::<TokenKey, AllowanceValue>(&key)
+        {
+            val.amount -= amount;
+            env.storage().temporary().set(&key, &val);
+        }
+
         write_balance(&env, &from, from_bal - amount);
         let supply = Self::total_supply(env.clone());
         write_total_supply(&env, supply - amount);
@@ -283,6 +342,8 @@ impl DemoTreasuryToken {
             return Err(TokenError::FaucetCapExceeded);
         }
         to.require_auth();
+        extend_instance(&env);
+
         let bal = read_balance(&env, &to);
         write_balance(&env, &to, bal + amount);
         let supply = Self::total_supply(env.clone());
@@ -323,5 +384,38 @@ mod test {
         client.transfer(&desk, &muxed, &25_0000000);
         assert_eq!(client.balance(&desk), 75_0000000);
         assert_eq!(client.balance(&vault), 25_0000000);
+    }
+
+    #[test]
+    fn test_burn_from_and_extend_ttl() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let token_id = env.register(DemoTreasuryToken, ());
+        let client = DemoTreasuryTokenClient::new(&env, &token_id);
+
+        let holder = Address::generate(&env);
+        let spender = Address::generate(&env);
+        client.faucet_mint(&holder, &80_0000000);
+        client.approve(
+            &holder,
+            &spender,
+            &30_0000000,
+            &(env.ledger().sequence() + 50),
+        );
+
+        // Burn beyond allowance must fail
+        assert_eq!(
+            client.try_burn_from(&spender, &holder, &35_0000000),
+            Err(Ok(TokenError::InsufficientAllowance))
+        );
+
+        // Valid burn_from reduces balance, allowance, and total_supply
+        client.burn_from(&spender, &holder, &20_0000000);
+        assert_eq!(client.balance(&holder), 60_0000000);
+        assert_eq!(client.allowance(&holder, &spender), 10_0000000);
+        assert_eq!(client.total_supply(), 60_0000000);
+
+        // Permissionless TTL refresher succeeds
+        client.extend_ttl();
     }
 }

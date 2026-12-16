@@ -16,12 +16,26 @@ template Hash2() {
     out <== p.out;
 }
 
-// 4-field shielded note commitment built strictly from Poseidon(2) binary tree
+// Hiding salt commitment: H2(note_secret, note_nonce)
+// Passed publicly to deposit_margin so note_secret is NEVER exposed on-chain during deposit.
+template SaltCommitment() {
+    signal input note_secret;
+    signal input note_nonce;
+    signal output out;
+
+    component h = Hash2();
+    h.left <== note_secret;
+    h.right <== note_nonce;
+    out <== h.out;
+}
+
+// 4-field shielded note commitment built strictly from Poseidon(2) binary tree:
+// H2(H2(desk_id, quote_bal), H2(base_bal, salt_comm))
 template NoteCommitment() {
     signal input desk_id;
     signal input quote_bal;
     signal input base_bal;
-    signal input note_salt;
+    signal input salt_comm;
     signal output out;
 
     component hLeft = Hash2();
@@ -30,7 +44,7 @@ template NoteCommitment() {
 
     component hRight = Hash2();
     hRight.left <== base_bal;
-    hRight.right <== note_salt;
+    hRight.right <== salt_comm;
 
     component hRoot = Hash2();
     hRoot.left <== hLeft.out;
@@ -39,17 +53,17 @@ template NoteCommitment() {
     out <== hRoot.out;
 }
 
-// Note-bound nullifier: H2(H2(desk_id, note_salt), note_commitment)
-// Binding note_commitment eliminates cross-note nullifier collisions even under repeated salts.
+// Unlinkable note-bound spending nullifier: H2(H2(desk_id, note_secret), note_commitment)
+// Because note_secret is never revealed in deposit_margin, deposit -> settle linkability is broken.
 template NoteNullifier() {
     signal input desk_id;
-    signal input note_salt;
+    signal input note_secret;
     signal input note_commitment;
     signal output out;
 
     component inner = Hash2();
     inner.left <== desk_id;
-    inner.right <== note_salt;
+    inner.right <== note_secret;
 
     component outer = Hash2();
     outer.left <== inner.out;
@@ -58,32 +72,40 @@ template NoteNullifier() {
     out <== outer.out;
 }
 
-// Bound quote commitment = Poseidon2(desk_id, Poseidon5(side, limit_price, size, quote_salt, epoch_id))
-// Computed on-chain during commit_quote and inserted into the on-chain Quote Merkle Tree.
+// Epoch- and ownership-bound quote commitment:
+//   quote_body_comm = Poseidon(6)(side, limit_price, size, body_salt, cancel_secret, epoch_id)
+//   bound_quote_comm = H2(H2(desk_id, epoch_id), quote_body_comm)
+// Matches on-chain commit_quote / cancel_quote binding and per-epoch Quote Merkle Tree leaves.
 template BoundQuoteCommitment() {
     signal input desk_id;
     signal input side; // 0 = BUY, 1 = SELL
     signal input limit_price;
     signal input size;
-    signal input quote_salt;
+    signal input body_salt;
+    signal input cancel_secret;
     signal input epoch_id;
     signal output out;
 
-    component body = Poseidon(5);
+    component body = Poseidon(6);
     body.inputs[0] <== side;
     body.inputs[1] <== limit_price;
     body.inputs[2] <== size;
-    body.inputs[3] <== quote_salt;
-    body.inputs[4] <== epoch_id;
+    body.inputs[3] <== body_salt;
+    body.inputs[4] <== cancel_secret;
+    body.inputs[5] <== epoch_id;
+
+    component tag = Hash2();
+    tag.left <== desk_id;
+    tag.right <== epoch_id;
 
     component bound = Hash2();
-    bound.left <== desk_id;
+    bound.left <== tag.out;
     bound.right <== body.out;
 
     out <== bound.out;
 }
 
-// Binary Poseidon(2) Merkle inclusion verifier.
+// Binary Poseidon(2) Merkle inclusion verifier with strict boolean path index constraints.
 template MerkleProof(DEPTH) {
     signal input leaf;
     signal input path_elements[DEPTH];
@@ -113,11 +135,12 @@ template MerkleProof(DEPTH) {
     root <== cur[DEPTH];
 }
 
-// VEIL-30 Institutional Sealed-Bid RWA & Treasury Atomic Settlement Circuit (v2 Hardened)
-// - Unlinkable Quote Merkle Tree (QUOTE_DEPTH=4): hides WHICH desks matched and trade direction on-chain!
-// - Deterministic Post-Trade Salt: new_note_salt = H2(old_note_salt, quote_salt) prevents fund-bricking!
-// - Note-Bound Nullifiers: H2(H2(desk_id, note_salt), note_commitment) prevents cross-note collisions!
-// BAL_DEPTH = 8 (256 notes), ASP_DEPTH = 4 (16 desks/clearinghouse), QUOTE_DEPTH = 4 (16 quotes/clearinghouse)
+// VEIL-30 Institutional Sealed-Bid RWA & Treasury Atomic Settlement Circuit (v3 Hardened)
+// - True Deposit -> Settle Unlinkability via Hiding Salt Commitment: salt_comm = H2(note_secret, note_nonce)
+// - Ownership- & Epoch-Bound Quotes: H2(H2(desk_id, epoch_id), Poseidon6(side, limit_price, size, body_salt, cancel_secret, epoch_id))
+// - Exact Midpoint Execution: 2 * exec_price + mid_rem === buyer_limit_price + seller_limit_price (mid_rem in {0, 1})
+// - Exact Full-Possible Fill (Anti-Dust): fill_size === min(buyer_size, seller_size)
+// - Institutional Scale Trees: BAL_DEPTH=10 (1,024 notes), ASP_DEPTH=10 (1,024 desks), QUOTE_DEPTH=6 (64 quotes/epoch)
 template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     // =========================================================================
     // PUBLIC INPUTS (12 BN254 Fr elements bound on-chain by Veil30Clearinghouse)
@@ -128,8 +151,8 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     signal input epoch_id;
     signal input buyer_quote_nullifier;
     signal input seller_quote_nullifier;
-    signal input oracle_min_price;
-    signal input oracle_max_price;
+    signal input proof_min_price;
+    signal input proof_max_price;
     signal input buyer_nullifier;
     signal input seller_nullifier;
     signal input new_buyer_note;
@@ -143,10 +166,12 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     signal input buyer_pk_hash;
     signal input buyer_limit_price;
     signal input buyer_size;
-    signal input buyer_quote_salt;
+    signal input buyer_body_salt;
+    signal input buyer_cancel_secret;
     signal input buyer_old_quote_bal;
     signal input buyer_old_base_bal;
-    signal input buyer_old_note_salt;
+    signal input buyer_old_note_secret;
+    signal input buyer_old_note_nonce;
     signal input buyer_bal_path[BAL_DEPTH];
     signal input buyer_bal_indices[BAL_DEPTH];
     signal input buyer_asp_path[ASP_DEPTH];
@@ -159,10 +184,12 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     signal input seller_pk_hash;
     signal input seller_limit_price;
     signal input seller_size;
-    signal input seller_quote_salt;
+    signal input seller_body_salt;
+    signal input seller_cancel_secret;
     signal input seller_old_quote_bal;
     signal input seller_old_base_bal;
-    signal input seller_old_note_salt;
+    signal input seller_old_note_secret;
+    signal input seller_old_note_nonce;
     signal input seller_bal_path[BAL_DEPTH];
     signal input seller_bal_indices[BAL_DEPTH];
     signal input seller_asp_path[ASP_DEPTH];
@@ -172,18 +199,19 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
 
     // Execution parameters
     signal input exec_price;
+    signal input mid_rem;
     signal input fill_size;
     signal input notional;
     signal input notional_rem;
 
     // =========================================================================
-    // 1. 64-BIT RANGE CONSTRAINTS (ANTI FIELD WRAP-AROUND / OVERFLOW)
+    // 1. 64-BIT RANGE CONSTRAINTS & NON-ZERO SECRET/VALUE GUARDS
     // =========================================================================
     component rc_buyer_lp = Num2Bits(64);     rc_buyer_lp.in <== buyer_limit_price;
     component rc_seller_lp = Num2Bits(64);    rc_seller_lp.in <== seller_limit_price;
     component rc_exec_p = Num2Bits(64);       rc_exec_p.in <== exec_price;
-    component rc_ora_min = Num2Bits(64);      rc_ora_min.in <== oracle_min_price;
-    component rc_ora_max = Num2Bits(64);      rc_ora_max.in <== oracle_max_price;
+    component rc_p_min = Num2Bits(64);        rc_p_min.in <== proof_min_price;
+    component rc_p_max = Num2Bits(64);        rc_p_max.in <== proof_max_price;
 
     component rc_buyer_sz = Num2Bits(64);     rc_buyer_sz.in <== buyer_size;
     component rc_seller_sz = Num2Bits(64);    rc_seller_sz.in <== seller_size;
@@ -197,7 +225,7 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     component rc_notional = Num2Bits(64);     rc_notional.in <== notional;
     component rc_rem = Num2Bits(64);          rc_rem.in <== notional_rem;
 
-    // Non-zero fill_size and non-zero notional (prevent zero-value dust settlements)
+    // Non-zero fill_size and non-zero notional (prevent zero-value settlements)
     component fill_is_zero = IsZero();
     fill_is_zero.in <== fill_size;
     fill_is_zero.out === 0;
@@ -205,6 +233,23 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     component notional_is_zero = IsZero();
     notional_is_zero.in <== notional;
     notional_is_zero.out === 0;
+
+    // Non-zero note secrets and cancel secrets
+    component b_sec_zero = IsZero();
+    b_sec_zero.in <== buyer_old_note_secret;
+    b_sec_zero.out === 0;
+
+    component s_sec_zero = IsZero();
+    s_sec_zero.in <== seller_old_note_secret;
+    s_sec_zero.out === 0;
+
+    component b_csec_zero = IsZero();
+    b_csec_zero.in <== buyer_cancel_secret;
+    b_csec_zero.out === 0;
+
+    component s_csec_zero = IsZero();
+    s_csec_zero.in <== seller_cancel_secret;
+    s_csec_zero.out === 0;
 
     // Prevent wash trading / self-settlement (buyer_desk_id !== seller_desk_id)
     component same_desk = IsEqual();
@@ -233,14 +278,15 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     rem_lt_scale.out === 1;
 
     // =========================================================================
-    // 2. UNLINKABLE SEALED QUOTE INCLUSION & QUOTE NULLIFIERS (HIDES COUNTERPARTIES!)
+    // 2. EPOCH- & OWNERSHIP-BOUND SEALED QUOTE INCLUSION & NULLIFIERS
     // =========================================================================
     component b_qcomm = BoundQuoteCommitment();
     b_qcomm.desk_id <== buyer_desk_id;
     b_qcomm.side <== 0; // BUY
     b_qcomm.limit_price <== buyer_limit_price;
     b_qcomm.size <== buyer_size;
-    b_qcomm.quote_salt <== buyer_quote_salt;
+    b_qcomm.body_salt <== buyer_body_salt;
+    b_qcomm.cancel_secret <== buyer_cancel_secret;
     b_qcomm.epoch_id <== epoch_id;
 
     component b_qproof = MerkleProof(QUOTE_DEPTH);
@@ -253,7 +299,7 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
 
     component b_qnull = Hash2();
     b_qnull.left <== b_qcomm.out;
-    b_qnull.right <== buyer_quote_salt;
+    b_qnull.right <== buyer_cancel_secret;
     b_qnull.out === buyer_quote_nullifier;
 
     component s_qcomm = BoundQuoteCommitment();
@@ -261,7 +307,8 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     s_qcomm.side <== 1; // SELL
     s_qcomm.limit_price <== seller_limit_price;
     s_qcomm.size <== seller_size;
-    s_qcomm.quote_salt <== seller_quote_salt;
+    s_qcomm.body_salt <== seller_body_salt;
+    s_qcomm.cancel_secret <== seller_cancel_secret;
     s_qcomm.epoch_id <== epoch_id;
 
     component s_qproof = MerkleProof(QUOTE_DEPTH);
@@ -274,11 +321,11 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
 
     component s_qnull = Hash2();
     s_qnull.left <== s_qcomm.out;
-    s_qnull.right <== seller_quote_salt;
+    s_qnull.right <== seller_cancel_secret;
     s_qnull.out === seller_quote_nullifier;
 
     // =========================================================================
-    // 3. INSTITUTIONAL COMPLIANCE WHITELIST (LOAD-BEARING ASP MEMBERSHIP PROOFS)
+    // 3. INSTITUTIONAL COMPLIANCE WHITELIST (LOAD-BEARING DEPTH-10 ASP PROOFS)
     // =========================================================================
     component b_asp_leaf = Hash2();
     b_asp_leaf.left <== buyer_desk_id;
@@ -305,13 +352,17 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     s_asp_proof.root === asp_root;
 
     // =========================================================================
-    // 4. SHIELDED MARGIN EXISTENCE & SOLVENCY PROOFS
+    // 4. UNLINKABLE SHIELDED MARGIN EXISTENCE & SOLVENCY PROOFS (DEPTH-10)
     // =========================================================================
+    component b_old_scomm = SaltCommitment();
+    b_old_scomm.note_secret <== buyer_old_note_secret;
+    b_old_scomm.note_nonce <== buyer_old_note_nonce;
+
     component b_old_note = NoteCommitment();
     b_old_note.desk_id <== buyer_desk_id;
     b_old_note.quote_bal <== buyer_old_quote_bal;
     b_old_note.base_bal <== buyer_old_base_bal;
-    b_old_note.note_salt <== buyer_old_note_salt;
+    b_old_note.salt_comm <== b_old_scomm.out;
 
     component b_bal_proof = MerkleProof(BAL_DEPTH);
     b_bal_proof.leaf <== b_old_note.out;
@@ -321,11 +372,15 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     }
     b_bal_proof.root === old_bal_root;
 
+    component s_old_scomm = SaltCommitment();
+    s_old_scomm.note_secret <== seller_old_note_secret;
+    s_old_scomm.note_nonce <== seller_old_note_nonce;
+
     component s_old_note = NoteCommitment();
     s_old_note.desk_id <== seller_desk_id;
     s_old_note.quote_bal <== seller_old_quote_bal;
     s_old_note.base_bal <== seller_old_base_bal;
-    s_old_note.note_salt <== seller_old_note_salt;
+    s_old_note.salt_comm <== s_old_scomm.out;
 
     component s_bal_proof = MerkleProof(BAL_DEPTH);
     s_bal_proof.leaf <== s_old_note.out;
@@ -335,16 +390,13 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     }
     s_bal_proof.root === old_bal_root;
 
-    // Fill size respects both desks' sealed size caps
-    component fill_le_bsz = LessEqThan(64);
-    fill_le_bsz.in[0] <== fill_size;
-    fill_le_bsz.in[1] <== buyer_size;
-    fill_le_bsz.out === 1;
-
-    component fill_le_ssz = LessEqThan(64);
-    fill_le_ssz.in[0] <== fill_size;
-    fill_le_ssz.in[1] <== seller_size;
-    fill_le_ssz.out === 1;
+    // Exact full-possible fill (kills 1-stroop dust-fill & over-fill manipulation):
+    // fill_size === min(buyer_size, seller_size)
+    component leFill = LessEqThan(64);
+    leFill.in[0] <== buyer_size;
+    leFill.in[1] <== seller_size;
+    signal buyer_smaller <== leFill.out;
+    fill_size === seller_size + buyer_smaller * (buyer_size - seller_size);
 
     // Margin solvency
     component not_le_bq = LessEqThan(64);
@@ -358,30 +410,31 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
     fill_le_sb.out === 1;
 
     // =========================================================================
-    // 5. FAIR MATCHING & LIVE REDSTONE ORACLE PRICE COLLAR
+    // 5. EXACT MIDPOINT EXECUTION & LIVE REDSTONE ORACLE PRICE COLLAR
     // =========================================================================
-    component exec_le_blp = LessEqThan(64);
-    exec_le_blp.in[0] <== exec_price;
-    exec_le_blp.in[1] <== buyer_limit_price;
-    exec_le_blp.out === 1;
+    // Enforce crossed book: seller_limit_price <= buyer_limit_price
+    component slp_le_blp = LessEqThan(64);
+    slp_le_blp.in[0] <== seller_limit_price;
+    slp_le_blp.in[1] <== buyer_limit_price;
+    slp_le_blp.out === 1;
 
-    component slp_le_exec = LessEqThan(64);
-    slp_le_exec.in[0] <== seller_limit_price;
-    slp_le_exec.in[1] <== exec_price;
-    slp_le_exec.out === 1;
+    // Enforce exact midpoint: 2 * exec_price + mid_rem === buyer_limit_price + seller_limit_price
+    mid_rem * (mid_rem - 1) === 0;
+    2 * exec_price + mid_rem === buyer_limit_price + seller_limit_price;
 
-    component omin_le_exec = LessEqThan(64);
-    omin_le_exec.in[0] <== oracle_min_price;
-    omin_le_exec.in[1] <== exec_price;
-    omin_le_exec.out === 1;
+    // Explicit limit and collar containment: proof_min_price <= exec_price <= proof_max_price
+    component pmin_le_exec = LessEqThan(64);
+    pmin_le_exec.in[0] <== proof_min_price;
+    pmin_le_exec.in[1] <== exec_price;
+    pmin_le_exec.out === 1;
 
-    component exec_le_omax = LessEqThan(64);
-    exec_le_omax.in[0] <== exec_price;
-    exec_le_omax.in[1] <== oracle_max_price;
-    exec_le_omax.out === 1;
+    component exec_le_pmax = LessEqThan(64);
+    exec_le_pmax.in[0] <== exec_price;
+    exec_le_pmax.in[1] <== proof_max_price;
+    exec_le_pmax.out === 1;
 
     // =========================================================================
-    // 6. VALUE CONSERVATION, NOTE-BOUND NULLIFIERS & DETERMINISTIC NEW SALTS
+    // 6. VALUE CONSERVATION, UNLINKABLE NULLIFIERS & DETERMINISTIC NEW SECRETS
     // =========================================================================
     signal buyer_new_quote_bal <== buyer_old_quote_bal - notional;
     signal buyer_new_base_bal <== buyer_old_base_bal + fill_size;
@@ -395,39 +448,47 @@ template DarkRFQSettle(BAL_DEPTH, ASP_DEPTH, QUOTE_DEPTH, PRICE_SCALE) {
 
     component b_null = NoteNullifier();
     b_null.desk_id <== buyer_desk_id;
-    b_null.note_salt <== buyer_old_note_salt;
+    b_null.note_secret <== buyer_old_note_secret;
     b_null.note_commitment <== b_old_note.out;
     b_null.out === buyer_nullifier;
 
     component s_null = NoteNullifier();
     s_null.desk_id <== seller_desk_id;
-    s_null.note_salt <== seller_old_note_salt;
+    s_null.note_secret <== seller_old_note_secret;
     s_null.note_commitment <== s_old_note.out;
     s_null.out === seller_nullifier;
 
-    // Deterministic new_note_salt = H2(old_note_salt, quote_salt):
-    // Both desks can always recover their own post-trade salt from their own secrets;
-    // a buggy or malicious matchmaker cannot pick a colliding or unknown salt to lock funds!
-    component b_new_salt = Hash2();
-    b_new_salt.left <== buyer_old_note_salt;
-    b_new_salt.right <== buyer_quote_salt;
+    // Deterministic post-trade note secret & salt commitment (nonce = 1):
+    // Both desks recover their own post-trade secret from (old_note_secret, body_salt);
+    // a matchmaker can never invent an unknown salt to lock institutional funds.
+    component b_new_secret = Hash2();
+    b_new_secret.left <== buyer_old_note_secret;
+    b_new_secret.right <== buyer_body_salt;
 
-    component s_new_salt = Hash2();
-    s_new_salt.left <== seller_old_note_salt;
-    s_new_salt.right <== seller_quote_salt;
+    component b_new_scomm = SaltCommitment();
+    b_new_scomm.note_secret <== b_new_secret.out;
+    b_new_scomm.note_nonce <== 1;
+
+    component s_new_secret = Hash2();
+    s_new_secret.left <== seller_old_note_secret;
+    s_new_secret.right <== seller_body_salt;
+
+    component s_new_scomm = SaltCommitment();
+    s_new_scomm.note_secret <== s_new_secret.out;
+    s_new_scomm.note_nonce <== 1;
 
     component b_new_note = NoteCommitment();
     b_new_note.desk_id <== buyer_desk_id;
     b_new_note.quote_bal <== buyer_new_quote_bal;
     b_new_note.base_bal <== buyer_new_base_bal;
-    b_new_note.note_salt <== b_new_salt.out;
+    b_new_note.salt_comm <== b_new_scomm.out;
     b_new_note.out === new_buyer_note;
 
     component s_new_note = NoteCommitment();
     s_new_note.desk_id <== seller_desk_id;
     s_new_note.quote_bal <== seller_new_quote_bal;
     s_new_note.base_bal <== seller_new_base_bal;
-    s_new_note.note_salt <== s_new_salt.out;
+    s_new_note.salt_comm <== s_new_scomm.out;
     s_new_note.out === new_seller_note;
 }
 
@@ -439,11 +500,11 @@ component main {
         epoch_id,
         buyer_quote_nullifier,
         seller_quote_nullifier,
-        oracle_min_price,
-        oracle_max_price,
+        proof_min_price,
+        proof_max_price,
         buyer_nullifier,
         seller_nullifier,
         new_buyer_note,
         new_seller_note
     ]
-} = DarkRFQSettle(8, 4, 4, 10000000);
+} = DarkRFQSettle(10, 10, 6, 10000000);

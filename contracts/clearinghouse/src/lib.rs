@@ -1,24 +1,25 @@
-//! # VEIL-30 Clearinghouse (`veil30-clearinghouse`)
+//! # VEIL-30 Clearinghouse (`veil30-clearinghouse` v3 Hardened)
 //!
 //! Institutional dark Request-For-Quote (RFQ) and tokenized treasury clearinghouse
 //! engineered natively for **Stellar Protocol 30 ("Bell")**.
 //!
-//! ## Cryptographic Architecture
-//! - **CAP-84 (`MuxedAddress` / `W...`)**: Zero-reserve multi-desk custody routing into one vault.
-//!   Storage is strictly keyed by extracted `u64 desk_id`, never by `MuxedAddress`.
-//! - **CAP-87 (`ml_dsa_65_verify`)**: NIST FIPS-204 post-quantum authorization (`1,952B` PK,
-//!   `3,309B` sig) with domain-separated contexts (`VEIL30:QUOTE:V1`, `VEIL30:CANCEL:V1`,
-//!   `VEIL30:WITHDRAW:V1`) bound to `network_id || contract_strkey`.
-//! - **CAP-75 (`poseidon_permutation`)**: Unified BN254 `Poseidon(2)` engine driving three
-//!   on-chain incremental Merkle trees:
-//!   1. **ASP Compliance Tree** (Depth 4, 16 desks)
-//!   2. **Unlinkable Quote Tree** (Depth 4, 16 quotes + 16-root history)
-//!   3. **Shielded Balance Tree** (Depth 8, 256 notes + 32-root history)
-//! - **P25/26 Native BN254 Groth16 (`g1_msm` + `pairing_check`)**: Verifies 12-public-input
-//!   atomic settlement proofs inside a live RedStone oracle price collar with zero on-chain
-//!   leakage of counterparty identities, trade direction, sizes, or prices.
-//! - **CAP-88 Safety + Storage Lifecycle**: Atomic `__constructor` deployment, timestamp-safe
-//!   (`<=`) epoch checks, anti-DoS `min_deposit_amount`, and explicit `extend_ttl` maintenance.
+//! ## v3 Cryptographic & Protocol Hardening
+//! - **CAP-84 Two-Way `MuxedAddress` (`W...`/`M...`)**: Zero-reserve multi-desk custody routing
+//!   on BOTH `deposit_margin` and `withdraw_margin` (with ML-DSA-65 signed destination muxed ID).
+//! - **True Deposit -> Settle Unlinkability**: `deposit_margin` accepts only `salt_comm = H2(note_secret, note_nonce)`,
+//!   never sees `note_secret`, never computes `note_nullifier`, and enforces exact transfer delta
+//!   (`balance_after - balance_before == amount`) against fee-on-transfer / rebasing tokens.
+//! - **Ownership- & Epoch-Bound Quotes (`CAP-87` ML-DSA-65)**: `bound_comm = H2(H2(desk_id, epoch_id), quote_body_comm)`
+//!   inserted into **per-epoch** Depth-6 Quote Trees (64 quotes/epoch, 8 quotes/desk/epoch cap).
+//!   `cancel_quote` requires `QuoteCommitSeen(bound_comm)` ownership proof and derives `quote_nullifier` on-chain.
+//! - **Load-Bearing Updatable Depth-10 ASP Tree (1,024 desks)**: Duplicate ML-DSA public keys rejected;
+//!   normal onboarding keeps an 8-root ASP history window; `revoke_desk` zeros the desk's leaf in 10
+//!   Poseidon hashes and immediately clears ALL prior ASP history so sanctioned quotes cannot settle.
+//! - **Native BN254 Groth16 (`g1_msm` + `pairing_check`)**: Verifies 12-public-input v3 proofs enforcing
+//!   exact midpoint pricing, exact `min(buyer_size, seller_size)` anti-dust fill, Depth-10 Balance/ASP trees,
+//!   live RedStone oracle collar (with future-timestamp skew bound), and emits <=128B encrypted memos.
+//! - **Protocol 30 Storage TTL Hardening**: All global singleton tree state lives in Instance storage;
+//!   `DeskInfo` TTL is bumped on every read; permissionless `extend_ttl()` keeps the vault alive.
 
 #![no_std]
 
@@ -32,18 +33,22 @@ mod types;
 #[cfg(test)]
 mod test;
 
-use crate::groth16::verify_groth16_proof;
+use crate::groth16::{validate_vk_points, verify_groth16_proof};
 use crate::merkle::{
-    compute_bal_root_from_path, init_trees, insert_asp_leaf, insert_bal_leaf, insert_quote_leaf,
+    compute_bal_root_from_path, init_epoch_quote_tree, init_trees, insert_asp_leaf,
+    insert_bal_leaf, insert_epoch_quote_leaf, is_known_asp_root as check_known_asp_root,
+    revoke_asp_leaf,
 };
 use crate::oracle::fetch_live_collar;
 use crate::poseidon::{ensure_in_fr, pk_hash_from_ml_dsa_pk, PoseidonEngine};
 pub use crate::types::{
     ClearinghouseConfig, ClearinghouseState, DataKey, DepositReceipt, DeskInfo, DeskOnboardingItem,
-    DeskRegistrationReceipt, Groth16Proof, Groth16Vk, LiveCollar, OraclePriceMode,
-    QuoteCommitReceipt, SettlementPublicInputs, SettlementReceipt, VeilError, ASP_TREE_DEPTH,
-    BAL_TREE_CAPACITY, BAL_TREE_DEPTH, EXPECTED_PUBLIC_INPUTS, QUOTE_TREE_DEPTH, TTL_BUMP,
-    TTL_THRESHOLD,
+    DeskRegistrationReceipt, EpochState, Groth16Proof, Groth16Vk, LiveCollar, OraclePriceMode,
+    QuoteCommitReceipt, SettlementPublicInputs, SettlementReceipt, VeilError,
+    ASP_ROOT_HISTORY_SIZE, ASP_TREE_CAPACITY, ASP_TREE_DEPTH, BAL_ROOT_HISTORY_SIZE,
+    BAL_TREE_CAPACITY, BAL_TREE_DEPTH, EXPECTED_PUBLIC_INPUTS, MAX_MEMO_LEN, MAX_ORACLE_AGE_SEC,
+    MAX_ORACLE_FUTURE_SKEW_SEC, MAX_QUOTES_PER_DESK_PER_EPOCH, MAX_SPREAD_BPS,
+    QUOTE_ROOT_HISTORY_SIZE, QUOTE_TREE_CAPACITY, QUOTE_TREE_DEPTH, TTL_BUMP, TTL_THRESHOLD,
 };
 use soroban_sdk::crypto::bn254::Bn254Fr;
 use soroban_sdk::{
@@ -51,12 +56,12 @@ use soroban_sdk::{
     String, Vec, U256,
 };
 
-/// Domain-separation context for sealed quote commitments (FIPS-204 pure ML-DSA-65).
-const CTX_QUOTE: &[u8] = b"VEIL30:QUOTE:V1";
-/// Domain-separation context for post-quantum quote cancellations.
-const CTX_CANCEL: &[u8] = b"VEIL30:CANCEL:V1";
-/// Domain-separation context for post-quantum shielded balance exits.
-const CTX_WITHDRAW: &[u8] = b"VEIL30:WITHDRAW:V1";
+/// Domain-separation context for sealed quote commitments (FIPS-204 pure ML-DSA-65, v3).
+pub const CTX_QUOTE: &[u8] = b"VEIL30:QUOTE:V3";
+/// Domain-separation context for ownership-bound quote cancellations (v3).
+pub const CTX_CANCEL: &[u8] = b"VEIL30:CANCEL:V3";
+/// Domain-separation context for two-way muxed shielded balance exits (v3).
+pub const CTX_WITHDRAW: &[u8] = b"VEIL30:WITHDRAW:V3";
 
 // ============================================================================
 // CONTRACT EVENTS (Protocol 30 Spec-Shaking V2)
@@ -69,6 +74,15 @@ pub struct DeskRegisteredEvent {
     pub desk_id: u64,
     pub asp_index: u32,
     pub pk_hash: U256,
+    pub asp_root: U256,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeskRevokedEvent {
+    #[topic]
+    pub desk_id: u64,
+    pub asp_index: u32,
     pub asp_root: U256,
 }
 
@@ -99,18 +113,23 @@ pub struct QuoteCommittedEvent {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct QuoteCancelledEvent {
     #[topic]
+    pub epoch_id: u64,
+    #[topic]
     pub desk_id: u64,
     pub quote_nullifier: U256,
 }
 
 /// Public settlement telemetry event.
 /// Strictly omits desk IDs, quote commitments, trade direction, sizes, limit prices,
-/// and execution price—publishing only opaque nullifiers, note commitments, and collar bounds.
+/// and execution price—publishing only opaque nullifiers, note commitments, roots,
+/// collar bounds, and optional <=128B encrypted counterparty memos.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RfqSettledEvent {
     #[topic]
     pub epoch_id: u64,
+    pub old_bal_root: U256,
+    pub asp_root: U256,
     pub quote_root: U256,
     pub buyer_quote_nullifier: U256,
     pub seller_quote_nullifier: U256,
@@ -123,6 +142,8 @@ pub struct RfqSettledEvent {
     pub bal_root: U256,
     pub live_min_price: u64,
     pub live_max_price: u64,
+    pub buyer_memo: Bytes,
+    pub seller_memo: Bytes,
 }
 
 #[contractevent]
@@ -131,6 +152,7 @@ pub struct MarginWithdrawnEvent {
     #[topic]
     pub desk_id: u64,
     pub to: Address,
+    pub to_muxed_id: Option<u64>,
     pub nullifier: U256,
     pub quote_bal: i128,
     pub base_bal: i128,
@@ -151,7 +173,12 @@ fn append_str_ascii(env: &Env, dst: &mut Bytes, s: &String) {
 
 /// Canonical payload signed by ML-DSA-65 under `CTX_QUOTE`:
 /// `network_id (32B) || contract_strkey (56B) || epoch_id (8B BE) || desk_id (8B BE) || quote_body_comm (32B BE)`.
-fn build_commit_quote_msg(env: &Env, epoch_id: u64, desk_id: u64, quote_body_comm: &U256) -> Bytes {
+pub fn build_commit_quote_msg(
+    env: &Env,
+    epoch_id: u64,
+    desk_id: u64,
+    quote_body_comm: &U256,
+) -> Bytes {
     let mut msg = Bytes::new(env);
     msg.append(&Bytes::from(env.ledger().network_id()));
     append_str_ascii(env, &mut msg, &env.current_contract_address().to_string());
@@ -162,38 +189,55 @@ fn build_commit_quote_msg(env: &Env, epoch_id: u64, desk_id: u64, quote_body_com
 }
 
 /// Canonical payload signed by ML-DSA-65 under `CTX_CANCEL`:
-/// `network_id (32B) || contract_strkey (56B) || desk_id (8B BE) || quote_nullifier (32B BE)`.
-fn build_cancel_quote_msg(env: &Env, desk_id: u64, quote_nullifier: &U256) -> Bytes {
-    let mut msg = Bytes::new(env);
-    msg.append(&Bytes::from(env.ledger().network_id()));
-    append_str_ascii(env, &mut msg, &env.current_contract_address().to_string());
-    msg.append(&Bytes::from_slice(env, &desk_id.to_be_bytes()));
-    msg.append(&quote_nullifier.to_be_bytes());
-    msg
-}
-
-/// Canonical payload signed by ML-DSA-65 under `CTX_WITHDRAW`:
-/// `network_id (32B) || contract_strkey (56B) || to_strkey (56B) || desk_id (8B BE) || quote_bal (16B BE) || base_bal (16B BE) || note_salt (32B BE)`.
-fn build_withdraw_msg(
+/// `network_id (32B) || contract_strkey (56B) || epoch_id (8B BE) || desk_id (8B BE) || quote_body_comm (32B BE) || cancel_secret (32B BE)`.
+pub fn build_cancel_quote_msg(
     env: &Env,
-    to: &Address,
+    epoch_id: u64,
     desk_id: u64,
-    quote_bal: i128,
-    base_bal: i128,
-    note_salt: &U256,
+    quote_body_comm: &U256,
+    cancel_secret: &U256,
 ) -> Bytes {
     let mut msg = Bytes::new(env);
     msg.append(&Bytes::from(env.ledger().network_id()));
     append_str_ascii(env, &mut msg, &env.current_contract_address().to_string());
-    append_str_ascii(env, &mut msg, &to.to_string());
+    msg.append(&Bytes::from_slice(env, &epoch_id.to_be_bytes()));
     msg.append(&Bytes::from_slice(env, &desk_id.to_be_bytes()));
-    msg.append(&Bytes::from_slice(env, &quote_bal.to_be_bytes()));
-    msg.append(&Bytes::from_slice(env, &base_bal.to_be_bytes()));
-    msg.append(&note_salt.to_be_bytes());
+    msg.append(&quote_body_comm.to_be_bytes());
+    msg.append(&cancel_secret.to_be_bytes());
     msg
 }
 
-/// Bumps instance storage TTL on every mutating call so configuration and VK remain live.
+/// Canonical payload signed by ML-DSA-65 under `CTX_WITHDRAW`:
+/// `network_id (32B) || contract_strkey (56B) || to_address_strkey (56B) || has_id (1B: 0 or 1) || muxed_id (8B BE, 0 if None) || desk_id (8B BE) || quote_bal (16B BE) || base_bal (16B BE) || note_secret (32B BE) || note_nonce (32B BE)`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_withdraw_msg(
+    env: &Env,
+    to: &MuxedAddress,
+    desk_id: u64,
+    quote_bal: i128,
+    base_bal: i128,
+    note_secret: &U256,
+    note_nonce: &U256,
+) -> Bytes {
+    let (has_id, muxed_id): (u8, u64) = match to.id() {
+        Some(id) => (1u8, id),
+        None => (0u8, 0u64),
+    };
+    let mut msg = Bytes::new(env);
+    msg.append(&Bytes::from(env.ledger().network_id()));
+    append_str_ascii(env, &mut msg, &env.current_contract_address().to_string());
+    append_str_ascii(env, &mut msg, &to.address().to_string());
+    msg.append(&Bytes::from_slice(env, &[has_id]));
+    msg.append(&Bytes::from_slice(env, &muxed_id.to_be_bytes()));
+    msg.append(&Bytes::from_slice(env, &desk_id.to_be_bytes()));
+    msg.append(&Bytes::from_slice(env, &quote_bal.to_be_bytes()));
+    msg.append(&Bytes::from_slice(env, &base_bal.to_be_bytes()));
+    msg.append(&note_secret.to_be_bytes());
+    msg.append(&note_nonce.to_be_bytes());
+    msg
+}
+
+/// Bumps instance storage TTL so configuration, VK, and all singleton tree metadata remain live.
 fn extend_instance(env: &Env) {
     env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_BUMP);
 }
@@ -207,6 +251,27 @@ fn set_persistent<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(
     let store = env.storage().persistent();
     store.set(key, val);
     store.extend_ttl(key, TTL_THRESHOLD, TTL_BUMP);
+}
+
+/// Reads `DeskInfo(desk_id)` and refreshes its Persistent TTL on every operational touch.
+fn load_desk_and_bump_ttl(env: &Env, desk_id: u64) -> Result<DeskInfo, VeilError> {
+    let store = env.storage().persistent();
+    let key = DataKey::DeskInfo(desk_id);
+    let desk: DeskInfo = store.get(&key).ok_or(VeilError::DeskNotRegistered)?;
+    store.extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+    Ok(desk)
+}
+
+fn ensure_desk_not_revoked(env: &Env, desk_id: u64) -> Result<(), VeilError> {
+    if env
+        .storage()
+        .persistent()
+        .get(&DataKey::DeskRevoked(desk_id))
+        .unwrap_or(false)
+    {
+        return Err(VeilError::DeskRevoked);
+    }
+    Ok(())
 }
 
 fn load_config(env: &Env) -> Result<ClearinghouseConfig, VeilError> {
@@ -224,7 +289,7 @@ fn load_vk(env: &Env) -> Result<Groth16Vk, VeilError> {
 }
 
 /// Internal desk registration helper shared by `register_desk` and `bootstrap_session`.
-/// Reuses a single `PoseidonEngine` instance when batch-onboarding multiple desks.
+/// Rejects duplicate `desk_id` AND duplicate `ml_dsa_pk` (`PkHashUsed`).
 fn register_desk_internal(
     env: &Env,
     poseidon: &PoseidonEngine,
@@ -237,6 +302,10 @@ fn register_desk_internal(
     }
 
     let pk_hash = pk_hash_from_ml_dsa_pk(env, &ml_dsa_pk);
+    if store.has(&DataKey::PkHashUsed(pk_hash.clone())) {
+        return Err(VeilError::DuplicatePublicKey);
+    }
+
     let leaf = poseidon.asp_leaf(desk_id, &pk_hash)?;
     let (asp_index, new_asp_root) = insert_asp_leaf(env, poseidon, leaf)?;
 
@@ -247,6 +316,7 @@ fn register_desk_internal(
         ml_dsa_pk,
     };
     set_persistent(env, &DataKey::DeskInfo(desk_id), &info);
+    set_persistent(env, &DataKey::PkHashUsed(pk_hash.clone()), &true);
 
     DeskRegisteredEvent {
         desk_id,
@@ -264,6 +334,24 @@ fn register_desk_internal(
     })
 }
 
+/// Immutable per-epoch opener: rejects overwriting any existing epoch and initializes a fresh
+/// Depth-6 per-epoch Quote Tree (64 quotes/epoch).
+fn open_epoch_internal(env: &Env, epoch_id: u64, deadline_ts: u64) -> Result<(), VeilError> {
+    let store = env.storage().persistent();
+    if store.has(&DataKey::EpochDeadline(epoch_id)) {
+        return Err(VeilError::EpochAlreadyExists);
+    }
+    if deadline_ts < env.ledger().timestamp() {
+        return Err(VeilError::EpochExpired);
+    }
+    set_persistent(env, &DataKey::EpochDeadline(epoch_id), &deadline_ts);
+    let _ = init_epoch_quote_tree(env, epoch_id)?;
+    env.storage()
+        .instance()
+        .set(&DataKey::LatestEpochId, &epoch_id);
+    Ok(())
+}
+
 // ============================================================================
 // VEIL-30 CLEARINGHOUSE CONTRACT
 // ============================================================================
@@ -275,9 +363,9 @@ pub struct Veil30Clearinghouse;
 impl Veil30Clearinghouse {
     /// Atomic Soroban constructor executed at deployment time.
     ///
-    /// Eliminates separate-tx `init()` front-running, validates Groth16 G1 verification key points
-    /// on the BN254 curve, stores oracle/spread/anti-DoS config, and initializes all three
-    /// CAP-75 Poseidon incremental Merkle trees.
+    /// Enforces bounded spread (`1..=1,000 bps`), bounded oracle staleness (`1..=86,400s`),
+    /// positive `min_deposit_amount`, distinct quote/base tokens, non-identity BN254 curve
+    /// validation on all VK points, and initializes all three CAP-75 Poseidon Merkle trees.
     #[allow(clippy::too_many_arguments)]
     pub fn __constructor(
         env: Env,
@@ -293,27 +381,16 @@ impl Veil30Clearinghouse {
         vk: Groth16Vk,
     ) -> Result<(), VeilError> {
         if max_spread_bps == 0
-            || max_spread_bps >= 5_000
+            || max_spread_bps > MAX_SPREAD_BPS
             || max_oracle_age_sec == 0
+            || max_oracle_age_sec > MAX_ORACLE_AGE_SEC
             || min_deposit_amount <= 0
             || quote_token == base_token
         {
             return Err(VeilError::InvalidConfig);
         }
-        if vk.ic.len() != EXPECTED_PUBLIC_INPUTS + 1 {
-            return Err(VeilError::InvalidVkLength);
-        }
 
-        // Verify all G1 points in the verification key lie on BN254 before accepting them.
-        let bn254 = env.crypto().bn254();
-        if !bn254.g1_is_on_curve(&vk.alpha) {
-            return Err(VeilError::InvalidConfig);
-        }
-        for pt in vk.ic.iter() {
-            if !bn254.g1_is_on_curve(&pt) {
-                return Err(VeilError::InvalidConfig);
-            }
-        }
+        validate_vk_points(&env, &vk)?;
 
         let cfg = ClearinghouseConfig {
             admin,
@@ -326,19 +403,39 @@ impl Veil30Clearinghouse {
             max_oracle_age_sec,
             min_deposit_amount,
         };
-        env.storage().instance().set(&DataKey::Config, &cfg);
-        env.storage().instance().set(&DataKey::VerificationKey, &vk);
-        extend_instance(&env);
-
-        set_persistent(&env, &DataKey::TotalSettlements, &0u64);
+        let inst = env.storage().instance();
+        inst.set(&DataKey::Config, &cfg);
+        inst.set(&DataKey::VerificationKey, &vk);
+        inst.set(&DataKey::TotalSettlements, &0u64);
+        inst.set(&DataKey::LatestEpochId, &0u64);
 
         let poseidon = PoseidonEngine::new(&env);
         let _ = init_trees(&env, &poseidon)?;
+        extend_instance(&env);
         Ok(())
     }
 
-    /// Registers a single institutional desk with its NIST FIPS-204 ML-DSA-65 public key.
-    /// Computes `pk_hash` on-chain and inserts `Poseidon2(desk_id, pk_hash)` into the ASP tree.
+    /// Permissionless TTL refresher keeping Instance metadata and the latest Balance root live.
+    pub fn extend_ttl(env: Env) -> Result<(), VeilError> {
+        let _ = load_config(&env)?;
+        extend_instance(&env);
+        if let Some(bal_root) = env
+            .storage()
+            .instance()
+            .get::<DataKey, U256>(&DataKey::BalRoot)
+        {
+            let key = DataKey::KnownBalRoot(bal_root);
+            let pstore = env.storage().persistent();
+            if pstore.has(&key) {
+                pstore.extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+            }
+        }
+        Ok(())
+    }
+
+    /// Registers a single institutional desk with its unique NIST FIPS-204 ML-DSA-65 public key.
+    /// Inserts `Poseidon2(desk_id, pk_hash)` into the updatable Depth-10 ASP tree and appends the
+    /// new root to the 8-slot ASP root history window.
     pub fn register_desk(
         env: Env,
         desk_id: u64,
@@ -352,8 +449,35 @@ impl Veil30Clearinghouse {
         register_desk_internal(&env, &poseidon, desk_id, ml_dsa_pk)
     }
 
-    /// Atomically onboards a batch of institutional desks and opens an RFQ epoch in one transaction.
-    /// Reuses a single `PoseidonEngine` across all ASP insertions to cut CPU cost and ledger latency.
+    /// Immediately revokes a sanctioned/offboarded institutional desk from the ASP compliance tree.
+    ///
+    /// Zeros the desk's leaf in the Depth-10 ASP tree (10 Poseidon hashes), marks `DeskRevoked`,
+    /// and **clears ALL prior ASP root history** so any previously committed quotes from the
+    /// revoked desk immediately fail settlement (`AspRootMismatch`).
+    pub fn revoke_desk(env: Env, desk_id: u64) -> Result<U256, VeilError> {
+        let cfg = load_config(&env)?;
+        cfg.admin.require_auth();
+        extend_instance(&env);
+
+        let desk = load_desk_and_bump_ttl(&env, desk_id)?;
+        ensure_desk_not_revoked(&env, desk_id)?;
+
+        let poseidon = PoseidonEngine::new(&env);
+        let new_asp_root = revoke_asp_leaf(&env, &poseidon, desk.asp_index)?;
+        set_persistent(&env, &DataKey::DeskRevoked(desk_id), &true);
+
+        DeskRevokedEvent {
+            desk_id,
+            asp_index: desk.asp_index,
+            asp_root: new_asp_root.clone(),
+        }
+        .publish(&env);
+
+        Ok(new_asp_root)
+    }
+
+    /// Atomically onboards a batch of institutional desks and opens a new immutable RFQ epoch.
+    /// Reuses a single `PoseidonEngine` across all ASP insertions to minimize CPU cost.
     pub fn bootstrap_session(
         env: Env,
         desks: Vec<DeskOnboardingItem>,
@@ -364,9 +488,7 @@ impl Veil30Clearinghouse {
         cfg.admin.require_auth();
         extend_instance(&env);
 
-        if deadline_ts < env.ledger().timestamp() {
-            return Err(VeilError::EpochExpired);
-        }
+        open_epoch_internal(&env, epoch_id, deadline_ts)?;
 
         let poseidon = PoseidonEngine::new(&env);
         let mut receipts = Vec::new(&env);
@@ -374,36 +496,33 @@ impl Veil30Clearinghouse {
             let receipt = register_desk_internal(&env, &poseidon, item.desk_id, item.ml_dsa_pk)?;
             receipts.push_back(receipt);
         }
-        set_persistent(&env, &DataKey::EpochDeadline(epoch_id), &deadline_ts);
         Ok(receipts)
     }
 
-    /// Opens (or extends) an RFQ settlement epoch with a CAP-88-safe deadline timestamp (seconds).
+    /// Opens a brand-new immutable RFQ settlement epoch with its own Depth-6 Quote Tree (64 quotes).
+    /// Rejects overwriting an already-created epoch (`EpochAlreadyExists`).
     pub fn open_epoch(env: Env, epoch_id: u64, deadline_ts: u64) -> Result<(), VeilError> {
         let cfg = load_config(&env)?;
         cfg.admin.require_auth();
         extend_instance(&env);
-        if deadline_ts < env.ledger().timestamp() {
-            return Err(VeilError::EpochExpired);
-        }
-        set_persistent(&env, &DataKey::EpochDeadline(epoch_id), &deadline_ts);
-        Ok(())
+        open_epoch_internal(&env, epoch_id, deadline_ts)
     }
 
     /// Deposits quote or base collateral via a zero-reserve CAP-84 `W...` muxed contract address.
     ///
-    /// Enforces:
-    /// 1. `amount >= min_deposit_amount` (anti-DoS guard against Balance tree flooding)
-    /// 2. `desk_muxed.address() == current_contract_address()` and valid `u64 desk_id`
-    /// 3. Registered desk, non-zero canonical `note_salt`, and unused deposit nullifier
-    /// 4. On-chain CAP-75 Poseidon note commitment inserted before external SAC transfer
+    /// True Deposit -> Settle Unlinkability (v3):
+    /// - Accepts ONLY `salt_comm = H2(note_secret, note_nonce)`; NEVER receives `note_secret`
+    ///   and NEVER computes or stores `note_nullifier`.
+    /// - Deduplicates via `DepositCommUsed(note_comm)`.
+    /// - Enforces exact received balance delta (`balance_after - balance_before == amount`)
+    ///   protecting against fee-on-transfer or rebasing tokens.
     pub fn deposit_margin(
         env: Env,
         from: Address,
         desk_muxed: MuxedAddress,
         is_base: bool,
         amount: i128,
-        note_salt: U256,
+        salt_comm: U256,
     ) -> Result<DepositReceipt, VeilError> {
         let cfg = load_config(&env)?;
         extend_instance(&env);
@@ -417,19 +536,19 @@ impl Veil30Clearinghouse {
         if amount > u64::MAX as i128 {
             return Err(VeilError::AmountExceeds64Bit);
         }
-        if desk_muxed.address() != env.current_contract_address() {
+        let self_addr = env.current_contract_address();
+        if desk_muxed.address() != self_addr {
             return Err(VeilError::InvalidMuxedTarget);
         }
         let desk_id = desk_muxed.id().ok_or(VeilError::MissingMuxedId)?;
 
-        let store = env.storage().persistent();
-        if !store.has(&DataKey::DeskInfo(desk_id)) {
-            return Err(VeilError::DeskNotRegistered);
-        }
-        if note_salt == U256::from_u32(&env, 0) {
+        let _ = load_desk_and_bump_ttl(&env, desk_id)?;
+        ensure_desk_not_revoked(&env, desk_id)?;
+
+        if salt_comm == U256::from_u32(&env, 0) {
             return Err(VeilError::ZeroNoteSalt);
         }
-        ensure_in_fr(&env, &note_salt)?;
+        ensure_in_fr(&env, &salt_comm)?;
 
         let (quote_bal, base_bal) = if is_base {
             (0u64, amount as u64)
@@ -438,17 +557,18 @@ impl Veil30Clearinghouse {
         };
 
         let poseidon = PoseidonEngine::new(&env);
-        let note_comm = poseidon.note_commitment(desk_id, quote_bal, base_bal, &note_salt)?;
-        let nullifier = poseidon.note_nullifier(desk_id, &note_salt, &note_comm)?;
-        if store.has(&DataKey::DepositSaltUsed(nullifier.clone()))
-            || store.has(&DataKey::NullifierSpent(nullifier.clone()))
+        let note_comm = poseidon.note_commitment(desk_id, quote_bal, base_bal, &salt_comm)?;
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::DepositCommUsed(note_comm.clone()))
         {
             return Err(VeilError::NoteSaltAlreadyUsed);
         }
 
         // Effects before external token transfer.
         let (leaf_index, new_bal_root) = insert_bal_leaf(&env, &poseidon, note_comm.clone())?;
-        set_persistent(&env, &DataKey::DepositSaltUsed(nullifier), &true);
+        set_persistent(&env, &DataKey::DepositCommUsed(note_comm.clone()), &true);
 
         from.require_auth();
         let token_addr = if is_base {
@@ -456,7 +576,13 @@ impl Veil30Clearinghouse {
         } else {
             &cfg.quote_token
         };
-        token::TokenClient::new(&env, token_addr).transfer(&from, &desk_muxed, &amount);
+        let token_client = token::TokenClient::new(&env, token_addr);
+        let bal_before = token_client.balance(&self_addr);
+        token_client.transfer(&from, &desk_muxed, &amount);
+        let bal_after = token_client.balance(&self_addr);
+        if bal_after.checked_sub(bal_before) != Some(amount) {
+            return Err(VeilError::UnexpectedTransferAmount);
+        }
 
         MarginDepositedEvent {
             desk_id,
@@ -475,11 +601,11 @@ impl Veil30Clearinghouse {
         })
     }
 
-    /// Commits a sealed RFQ quote authenticated by CAP-87 NIST FIPS-204 ML-DSA-65.
+    /// Commits a sealed RFQ quote authenticated by CAP-87 NIST FIPS-204 ML-DSA-65 (`VEIL30:QUOTE:V3`).
     ///
-    /// Computes `bound_quote_comm = Poseidon2(desk_id, quote_body_comm)` on-chain (preventing
-    /// cross-desk impersonation) and inserts it into the Depth-4 Unlinkable Quote Tree so
-    /// subsequent settlements never disclose which two desks matched.
+    /// Enforces desk registration & active ASP status (`!DeskRevoked`), open & unexpired epoch,
+    /// per-desk-per-epoch quote cap (`< 8`), computes `bound_comm = H2(H2(desk_id, epoch_id), quote_body_comm)`
+    /// on-chain, inserts into `epoch_id`'s Depth-6 Quote Tree, and records ownership in `QuoteCommitSeen`.
     pub fn commit_quote(
         env: Env,
         epoch_id: u64,
@@ -499,9 +625,14 @@ impl Veil30Clearinghouse {
             return Err(VeilError::EpochExpired);
         }
 
-        let desk: DeskInfo = store
-            .get(&DataKey::DeskInfo(desk_id))
-            .ok_or(VeilError::DeskNotRegistered)?;
+        let desk = load_desk_and_bump_ttl(&env, desk_id)?;
+        ensure_desk_not_revoked(&env, desk_id)?;
+
+        let count_key = DataKey::DeskEpochQuoteCount(epoch_id, desk_id);
+        let cur_count: u32 = store.get(&count_key).unwrap_or(0);
+        if cur_count >= MAX_QUOTES_PER_DESK_PER_EPOCH {
+            return Err(VeilError::DeskEpochQuoteCapExceeded);
+        }
 
         let msg = build_commit_quote_msg(&env, epoch_id, desk_id, &quote_body_comm);
         let ctx = Bytes::from_slice(&env, CTX_QUOTE);
@@ -509,13 +640,15 @@ impl Veil30Clearinghouse {
             .ml_dsa_65_verify(&desk.ml_dsa_pk, &msg, &ml_dsa_sig, &ctx);
 
         let poseidon = PoseidonEngine::new(&env);
-        let bound_comm = poseidon.bound_quote_comm(desk_id, &quote_body_comm)?;
+        let bound_comm = poseidon.bound_quote_comm(desk_id, epoch_id, &quote_body_comm)?;
         if store.has(&DataKey::QuoteCommitSeen(bound_comm.clone())) {
             return Err(VeilError::QuoteAlreadyCommitted);
         }
 
-        let (quote_index, new_quote_root) = insert_quote_leaf(&env, &poseidon, bound_comm.clone())?;
+        let (quote_index, new_quote_root) =
+            insert_epoch_quote_leaf(&env, &poseidon, epoch_id, bound_comm.clone())?;
         set_persistent(&env, &DataKey::QuoteCommitSeen(bound_comm.clone()), &true);
+        set_persistent(&env, &count_key, &(cur_count + 1));
 
         QuoteCommittedEvent {
             epoch_id,
@@ -535,30 +668,46 @@ impl Veil30Clearinghouse {
         })
     }
 
-    /// Post-quantum quote cancellation authenticated by ML-DSA-65 (`VEIL30:CANCEL:V1`).
-    /// Permanently marks `quote_nullifier` spent so the quote can never be settled.
+    /// Ownership-bound post-quantum quote cancellation authenticated by ML-DSA-65 (`VEIL30:CANCEL:V3`).
+    ///
+    /// Recomputes `bound_comm = H2(H2(desk_id, epoch_id), quote_body_comm)` and REQUIRES
+    /// `QuoteCommitSeen(bound_comm)` exists (eliminating cross-desk cancellation DoS), then
+    /// derives `quote_nullifier = H2(bound_comm, cancel_secret)` on-chain and marks it spent.
     pub fn cancel_quote(
         env: Env,
+        epoch_id: u64,
         desk_id: u64,
-        quote_nullifier: U256,
+        quote_body_comm: U256,
+        cancel_secret: U256,
         ml_dsa_sig: BytesN<3309>,
-    ) -> Result<(), VeilError> {
+    ) -> Result<U256, VeilError> {
         let _cfg = load_config(&env)?;
         extend_instance(&env);
-        ensure_in_fr(&env, &quote_nullifier)?;
-
-        let store = env.storage().persistent();
-        let desk: DeskInfo = store
-            .get(&DataKey::DeskInfo(desk_id))
-            .ok_or(VeilError::DeskNotRegistered)?;
-        if store.has(&DataKey::QuoteNullifierSpent(quote_nullifier.clone())) {
-            return Err(VeilError::QuoteNullifierSpent);
+        ensure_in_fr(&env, &quote_body_comm)?;
+        ensure_in_fr(&env, &cancel_secret)?;
+        if cancel_secret == U256::from_u32(&env, 0) {
+            return Err(VeilError::ZeroNoteSalt);
         }
 
-        let msg = build_cancel_quote_msg(&env, desk_id, &quote_nullifier);
+        let desk = load_desk_and_bump_ttl(&env, desk_id)?;
+        ensure_desk_not_revoked(&env, desk_id)?;
+
+        let msg = build_cancel_quote_msg(&env, epoch_id, desk_id, &quote_body_comm, &cancel_secret);
         let ctx = Bytes::from_slice(&env, CTX_CANCEL);
         env.crypto()
             .ml_dsa_65_verify(&desk.ml_dsa_pk, &msg, &ml_dsa_sig, &ctx);
+
+        let poseidon = PoseidonEngine::new(&env);
+        let bound_comm = poseidon.bound_quote_comm(desk_id, epoch_id, &quote_body_comm)?;
+        let store = env.storage().persistent();
+        if !store.has(&DataKey::QuoteCommitSeen(bound_comm.clone())) {
+            return Err(VeilError::QuoteNotFound);
+        }
+
+        let quote_nullifier = poseidon.quote_nullifier(&bound_comm, &cancel_secret)?;
+        if store.has(&DataKey::QuoteNullifierSpent(quote_nullifier.clone())) {
+            return Err(VeilError::QuoteNullifierSpent);
+        }
 
         set_persistent(
             &env,
@@ -566,32 +715,39 @@ impl Veil30Clearinghouse {
             &true,
         );
         QuoteCancelledEvent {
+            epoch_id,
             desk_id,
-            quote_nullifier,
+            quote_nullifier: quote_nullifier.clone(),
         }
         .publish(&env);
-        Ok(())
+        Ok(quote_nullifier)
     }
 
-    /// Executes an atomic unlinkable zero-knowledge RFQ settlement over 12 public inputs.
+    /// Executes an atomic unlinkable zero-knowledge RFQ settlement over 12 public inputs
+    /// with optional <=128-byte encrypted counterparty memos.
     ///
     /// Verification pipeline:
-    /// 1. Canonical BN254 `Fr` range checks & capacity check (`bal_next + 2 <= 256`)
+    /// 1. Memo length guard (`<= 128B` each), canonical BN254 `Fr` checks, capacity (`bal_next + 2 <= 1,024`)
     /// 2. CAP-88 safe epoch deadline (`timestamp <= deadline`)
-    /// 3. Historical `KnownBalRoot`, historical `KnownQuoteRoot`, and live `AspRoot` checks
+    /// 3. Historical `KnownBalRoot`, per-epoch `KnownEpochQuoteRoot(epoch_id, quote_root)`, and active ASP history check
     /// 4. Distinctness and unspent status of all 4 nullifiers (2 quote + 2 balance)
-    /// 5. Live RedStone price collar containment (`live_min <= proof_min <= proof_max <= live_max`)
+    /// 5. Live RedStone price collar containment (`live_min <= proof_min <= proof_max <= live_max`, bounded skew)
     /// 6. Native BN254 Groth16 `g1_msm` + `pairing_check`
-    /// 7. Atomic nullifier consumption & dual CAP-75 Poseidon balance tree insertions
+    /// 7. Atomic nullifier consumption, dual Depth-10 Balance tree insertions, and encrypted memo telemetry
     pub fn settle_rfq(
         env: Env,
         proof: Groth16Proof,
         pub_inputs: SettlementPublicInputs,
+        buyer_memo: Bytes,
+        seller_memo: Bytes,
     ) -> Result<SettlementReceipt, VeilError> {
         let cfg = load_config(&env)?;
         let vk = load_vk(&env)?;
         extend_instance(&env);
-        let store = env.storage().persistent();
+
+        if buyer_memo.len() > MAX_MEMO_LEN || seller_memo.len() > MAX_MEMO_LEN {
+            return Err(VeilError::InvalidMemo);
+        }
 
         ensure_in_fr(&env, &pub_inputs.old_bal_root)?;
         ensure_in_fr(&env, &pub_inputs.asp_root)?;
@@ -603,7 +759,10 @@ impl Veil30Clearinghouse {
         ensure_in_fr(&env, &pub_inputs.new_buyer_note)?;
         ensure_in_fr(&env, &pub_inputs.new_seller_note)?;
 
-        let bal_next: u32 = store
+        let inst = env.storage().instance();
+        let store = env.storage().persistent();
+
+        let bal_next: u32 = inst
             .get(&DataKey::BalNextIndex)
             .ok_or(VeilError::NotInitialized)?;
         if bal_next + 2 > BAL_TREE_CAPACITY {
@@ -624,15 +783,15 @@ impl Veil30Clearinghouse {
             return Err(VeilError::UnknownBalRoot);
         }
         if !store
-            .get(&DataKey::KnownQuoteRoot(pub_inputs.quote_root.clone()))
+            .get(&DataKey::KnownEpochQuoteRoot(
+                pub_inputs.epoch_id,
+                pub_inputs.quote_root.clone(),
+            ))
             .unwrap_or(false)
         {
             return Err(VeilError::UnknownQuoteRoot);
         }
-        let cur_asp_root: U256 = store
-            .get(&DataKey::AspRoot)
-            .ok_or(VeilError::NotInitialized)?;
-        if pub_inputs.asp_root != cur_asp_root {
+        if !check_known_asp_root(&env, &pub_inputs.asp_root) {
             return Err(VeilError::AspRootMismatch);
         }
 
@@ -708,11 +867,13 @@ impl Veil30Clearinghouse {
         let (new_seller_index, new_bal_root) =
             insert_bal_leaf(&env, &poseidon, pub_inputs.new_seller_note.clone())?;
 
-        let prev_count: u64 = store.get(&DataKey::TotalSettlements).unwrap_or(0);
-        set_persistent(&env, &DataKey::TotalSettlements, &(prev_count + 1));
+        let prev_count: u64 = inst.get(&DataKey::TotalSettlements).unwrap_or(0);
+        inst.set(&DataKey::TotalSettlements, &(prev_count + 1));
 
         RfqSettledEvent {
             epoch_id: pub_inputs.epoch_id,
+            old_bal_root: pub_inputs.old_bal_root,
+            asp_root: pub_inputs.asp_root,
             quote_root: pub_inputs.quote_root,
             buyer_quote_nullifier: pub_inputs.buyer_quote_nullifier,
             seller_quote_nullifier: pub_inputs.seller_quote_nullifier,
@@ -725,6 +886,8 @@ impl Veil30Clearinghouse {
             bal_root: new_bal_root.clone(),
             live_min_price: collar.min_price,
             live_max_price: collar.max_price,
+            buyer_memo,
+            seller_memo,
         }
         .publish(&env);
 
@@ -738,16 +901,21 @@ impl Veil30Clearinghouse {
         })
     }
 
-    /// Withdraws a settled shielded balance note to an L1 Stellar address under ML-DSA-65 authority.
-    /// Verifies the Depth-8 CAP-75 Poseidon Merkle proof directly on-chain (no second ZK circuit).
+    /// Withdraws a shielded balance note to any L1 or CAP-84 `MuxedAddress` (`W...`/`M...`)
+    /// under ML-DSA-65 authority (`VEIL30:WITHDRAW:V3`).
+    ///
+    /// Recomputes `salt_comm = H2(note_secret, note_nonce)`, `note_comm`, verifies the Depth-10
+    /// Merkle path against `KnownBalRoot`, consumes `nullifier = H2(H2(desk_id, note_secret), note_comm)`,
+    /// and transfers quote & base balances directly to `to: MuxedAddress`.
     #[allow(clippy::too_many_arguments)]
     pub fn withdraw_margin(
         env: Env,
-        to: Address,
+        to: MuxedAddress,
         desk_id: u64,
         quote_bal: i128,
         base_bal: i128,
-        note_salt: U256,
+        note_secret: U256,
+        note_nonce: U256,
         merkle_path: Vec<U256>,
         path_indices: Vec<u32>,
         ml_dsa_sig: BytesN<3309>,
@@ -761,22 +929,34 @@ impl Veil30Clearinghouse {
         if quote_bal > u64::MAX as i128 || base_bal > u64::MAX as i128 {
             return Err(VeilError::AmountExceeds64Bit);
         }
-        ensure_in_fr(&env, &note_salt)?;
+        if note_secret == U256::from_u32(&env, 0) {
+            return Err(VeilError::ZeroNoteSalt);
+        }
+        ensure_in_fr(&env, &note_secret)?;
+        ensure_in_fr(&env, &note_nonce)?;
 
-        let store = env.storage().persistent();
-        let desk: DeskInfo = store
-            .get(&DataKey::DeskInfo(desk_id))
-            .ok_or(VeilError::DeskNotRegistered)?;
+        let desk = load_desk_and_bump_ttl(&env, desk_id)?;
 
-        let msg = build_withdraw_msg(&env, &to, desk_id, quote_bal, base_bal, &note_salt);
+        let msg = build_withdraw_msg(
+            &env,
+            &to,
+            desk_id,
+            quote_bal,
+            base_bal,
+            &note_secret,
+            &note_nonce,
+        );
         let ctx = Bytes::from_slice(&env, CTX_WITHDRAW);
         env.crypto()
             .ml_dsa_65_verify(&desk.ml_dsa_pk, &msg, &ml_dsa_sig, &ctx);
 
         let poseidon = PoseidonEngine::new(&env);
+        let salt_comm = poseidon.salt_commitment(&note_secret, &note_nonce)?;
         let note_leaf =
-            poseidon.note_commitment(desk_id, quote_bal as u64, base_bal as u64, &note_salt)?;
-        let nullifier = poseidon.note_nullifier(desk_id, &note_salt, &note_leaf)?;
+            poseidon.note_commitment(desk_id, quote_bal as u64, base_bal as u64, &salt_comm)?;
+        let nullifier = poseidon.note_nullifier(desk_id, &note_secret, &note_leaf)?;
+
+        let store = env.storage().persistent();
         if store.has(&DataKey::NullifierSpent(nullifier.clone())) {
             return Err(VeilError::NullifierAlreadySpent);
         }
@@ -794,19 +974,17 @@ impl Veil30Clearinghouse {
         set_persistent(&env, &DataKey::NullifierSpent(nullifier.clone()), &true);
 
         let self_addr = env.current_contract_address();
-        let to_muxed: MuxedAddress = to.clone().into();
         if quote_bal > 0 {
-            token::TokenClient::new(&env, &cfg.quote_token)
-                .transfer(&self_addr, &to_muxed, &quote_bal);
+            token::TokenClient::new(&env, &cfg.quote_token).transfer(&self_addr, &to, &quote_bal);
         }
         if base_bal > 0 {
-            token::TokenClient::new(&env, &cfg.base_token)
-                .transfer(&self_addr, &to_muxed, &base_bal);
+            token::TokenClient::new(&env, &cfg.base_token).transfer(&self_addr, &to, &base_bal);
         }
 
         MarginWithdrawnEvent {
             desk_id,
-            to,
+            to: to.address(),
+            to_muxed_id: to.id(),
             nullifier: nullifier.clone(),
             quote_bal,
             base_bal,
@@ -829,27 +1007,51 @@ impl Veil30Clearinghouse {
     }
 
     pub fn get_state(env: Env) -> Result<ClearinghouseState, VeilError> {
-        let store = env.storage().persistent();
+        let inst = env.storage().instance();
+        let pstore = env.storage().persistent();
+        let latest_epoch_id: u64 = inst.get(&DataKey::LatestEpochId).unwrap_or(0);
+        let quote_empty_root: U256 = inst
+            .get(&DataKey::QuoteEmptyRoot)
+            .ok_or(VeilError::NotInitialized)?;
+        let quote_root: U256 = pstore
+            .get(&DataKey::EpochQuoteRoot(latest_epoch_id))
+            .unwrap_or(quote_empty_root);
+        let quote_next_index: u32 = pstore
+            .get(&DataKey::EpochQuoteNextIndex(latest_epoch_id))
+            .unwrap_or(0);
+
         Ok(ClearinghouseState {
-            asp_root: store
+            asp_root: inst
                 .get(&DataKey::AspRoot)
                 .ok_or(VeilError::NotInitialized)?,
-            asp_next_index: store
+            asp_next_index: inst
                 .get(&DataKey::AspNextIndex)
                 .ok_or(VeilError::NotInitialized)?,
-            quote_root: store
-                .get(&DataKey::QuoteRoot)
-                .ok_or(VeilError::NotInitialized)?,
-            quote_next_index: store
-                .get(&DataKey::QuoteNextIndex)
-                .ok_or(VeilError::NotInitialized)?,
-            bal_root: store
+            latest_epoch_id,
+            quote_root,
+            quote_next_index,
+            bal_root: inst
                 .get(&DataKey::BalRoot)
                 .ok_or(VeilError::NotInitialized)?,
-            bal_next_index: store
+            bal_next_index: inst
                 .get(&DataKey::BalNextIndex)
                 .ok_or(VeilError::NotInitialized)?,
-            total_settlements: store.get(&DataKey::TotalSettlements).unwrap_or(0),
+            total_settlements: inst.get(&DataKey::TotalSettlements).unwrap_or(0),
+        })
+    }
+
+    pub fn get_epoch_state(env: Env, epoch_id: u64) -> Option<EpochState> {
+        let pstore = env.storage().persistent();
+        let deadline_ts: u64 = pstore.get(&DataKey::EpochDeadline(epoch_id))?;
+        let quote_root: U256 = pstore.get(&DataKey::EpochQuoteRoot(epoch_id))?;
+        let quote_next_index: u32 = pstore
+            .get(&DataKey::EpochQuoteNextIndex(epoch_id))
+            .unwrap_or(0);
+        Some(EpochState {
+            epoch_id,
+            deadline_ts,
+            quote_root,
+            quote_next_index,
         })
     }
 
@@ -860,6 +1062,17 @@ impl Veil30Clearinghouse {
 
     pub fn get_desk_info(env: Env, desk_id: u64) -> Option<DeskInfo> {
         env.storage().persistent().get(&DataKey::DeskInfo(desk_id))
+    }
+
+    pub fn is_desk_revoked(env: Env, desk_id: u64) -> bool {
+        env.storage()
+            .persistent()
+            .get(&DataKey::DeskRevoked(desk_id))
+            .unwrap_or(false)
+    }
+
+    pub fn is_known_asp_root(env: Env, root: U256) -> bool {
+        check_known_asp_root(&env, &root)
     }
 
     pub fn is_nullifier_spent(env: Env, nullifier: U256) -> bool {
@@ -883,10 +1096,10 @@ impl Veil30Clearinghouse {
             .unwrap_or(false)
     }
 
-    pub fn is_known_quote_root(env: Env, root: U256) -> bool {
+    pub fn is_known_epoch_quote_root(env: Env, epoch_id: u64, root: U256) -> bool {
         env.storage()
             .persistent()
-            .get(&DataKey::KnownQuoteRoot(root))
+            .get(&DataKey::KnownEpochQuoteRoot(epoch_id, root))
             .unwrap_or(false)
     }
 }

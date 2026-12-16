@@ -32,24 +32,24 @@ export const TelemetryPanel: React.FC<TelemetryPanelProps> = ({
 
   const bars = [
     {
-      label: 'settle_rfq · BN254 Groth16 + 16x Poseidon + RedStone',
+      label: 'settle_rfq · BN254 Groth16 (22k) + 20x Poseidon + RedStone',
       cpu: stats.settleCpu,
-      accent: 'bg-zinc-100',
+      accent: 'bg-[#cbd2de]',
     },
     {
-      label: 'withdraw_margin · ML-DSA-65 + Poseidon Path + SAC',
+      label: 'withdraw_margin · ML-DSA-65 + Depth-10 Path + CAP-84 M…',
       cpu: stats.withdrawCpu,
-      accent: 'bg-zinc-300',
+      accent: 'bg-[#94a3b8]',
     },
     {
-      label: 'deposit_margin · CAP-84 W… SAC + Poseidon Tree',
+      label: 'deposit_margin · CAP-84 W… SAC + Hiding salt_comm + Tree',
       cpu: stats.depositCpu,
-      accent: 'bg-zinc-400',
+      accent: 'bg-[#768396]',
     },
     {
-      label: 'commit_quote · ML-DSA-65 (3,309B) + Quote Tree',
+      label: 'commit_quote · ML-DSA-65 (3,309B) + Per-Epoch Quote Tree',
       cpu: stats.commitQuoteCpu,
-      accent: 'bg-zinc-500',
+      accent: 'bg-[#5c6778]',
     },
   ];
 
@@ -60,122 +60,125 @@ export const TelemetryPanel: React.FC<TelemetryPanelProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 veil-enter">
-      {/* CPU Budget Bars */}
-      <div className="lg:col-span-2 veil-surface rounded-xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
-          <div className="flex items-center gap-2">
-            <Cpu className="h-4 w-4 text-zinc-300" />
-            <h3 className="text-[15px] font-medium text-white tracking-tight">
-              Soroban Protocol 30 CPU Budget
-            </h3>
+    <section className="veil-stage rounded-2xl overflow-hidden veil-enter">
+      <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
+        {/* CPU Budget Bars */}
+        <div className="lg:col-span-2 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+            <div className="flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-[#98a1b0]" />
+              <h3 className="text-[14px] font-medium text-[#e4e7ec] tracking-tight">
+                Soroban Protocol 30 CPU Budget
+              </h3>
+            </div>
+            <div className="flex items-center gap-3 font-mono text-[11px] text-[#98a1b0] tabular-nums">
+              <span>Prove {stats.proveMs !== null ? `${stats.proveMs}ms` : '—'}</span>
+              <span className="text-[#4a5260]">·</span>
+              <span>ML-DSA-65 {stats.mlDsaSignMs !== null ? `${stats.mlDsaSignMs}ms` : '~16ms'}</span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
-            <span className="rounded-md border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-zinc-100">
-              Prove {stats.proveMs !== null ? `${stats.proveMs}ms` : '—'}
-            </span>
-            <span className="rounded-md border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-zinc-100">
-              ML-DSA-65 {stats.mlDsaSignMs !== null ? `${stats.mlDsaSignMs}ms` : '~16ms'}
-            </span>
+
+          <div className="space-y-4">
+            {bars.map((bar) => {
+              const pct = bar.cpu ? Math.min(100, (bar.cpu / CPU_LIMIT) * 100) : 0;
+              return (
+                <div key={bar.label}>
+                  <div className="flex justify-between gap-2 text-xs mb-1.5">
+                    <span className="text-[#a6aebc] truncate">{bar.label}</span>
+                    <span className="font-mono text-[#dce1ea] tabular-nums shrink-0">
+                      {bar.cpu ? `${(bar.cpu / 1e6).toFixed(2)}M (${pct.toFixed(1)}%)` : '—'}
+                    </span>
+                  </div>
+                  <div className="relative h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                    <div className="absolute inset-y-0 left-1/4 w-px bg-[#0a0c10]/60" />
+                    <div className="absolute inset-y-0 left-1/2 w-px bg-[#0a0c10]/60" />
+                    <div className="absolute inset-y-0 left-3/4 w-px bg-[#0a0c10]/60" />
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${bar.accent}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-6 pt-4 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+            <button
+              onClick={handleCopyVerify}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/[0.07] bg-[#0b0e13] px-3 py-1.5 font-mono text-[11px] text-[#a6aebc] hover:border-white/[0.15] hover:text-[#e4e7ec] transition max-w-full"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-[#7c8594] shrink-0" />
+              )}
+              <span className="truncate">npm run verify -- scripts/reference-receipt.json</span>
+            </button>
+
+            <button
+              onClick={onDownloadReceipt}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-[#cbd2de] hover:bg-white/[0.07] hover:text-[#e4e7ec] transition shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export Receipt JSON
+            </button>
           </div>
         </div>
 
-        <div className="space-y-4">
-          {bars.map((bar) => {
-            const pct = bar.cpu ? Math.min(100, (bar.cpu / CPU_LIMIT) * 100) : 0;
-            return (
-              <div key={bar.label}>
-                <div className="flex justify-between gap-2 text-[13px] mb-1.5">
-                  <span className="text-zinc-200 truncate">{bar.label}</span>
-                  <span className="font-mono text-white tabular-nums shrink-0">
-                    {bar.cpu ? `${(bar.cpu / 1e6).toFixed(2)}M (${pct.toFixed(1)}%)` : '—'}
-                  </span>
-                </div>
-                <div className="relative h-2 rounded-full bg-white/[0.1] overflow-hidden">
-                  <div className="absolute inset-y-0 left-1/4 w-px bg-black/50" />
-                  <div className="absolute inset-y-0 left-1/2 w-px bg-black/50" />
-                  <div className="absolute inset-y-0 left-3/4 w-px bg-black/50" />
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${bar.accent}`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        {/* CAP-84 W... Reserve Savings */}
+        <div className="p-5 sm:p-6 flex flex-col justify-between bg-[#0c0f14]/60">
+          <div>
+            <div className="flex items-center gap-2 mb-5">
+              <Layers className="h-4 w-4 text-[#98a1b0]" />
+              <h3 className="text-[14px] font-medium text-[#e4e7ec] tracking-tight">
+                CAP-84 W… Reserve Savings
+              </h3>
+            </div>
 
-        <div className="mt-6 pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-          <button
-            onClick={handleCopyVerify}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-[#0b0b0e] px-3 py-2 font-mono text-xs text-zinc-200 hover:border-white/25 hover:text-white transition max-w-full"
-          >
-            {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
-            )}
-            <span className="truncate">npm run verify -- scripts/reference-receipt.json</span>
-          </button>
+            <div className="flex justify-between items-baseline text-xs mb-3">
+              <span className="text-[#98a1b0]">Institutional Desks</span>
+              <span className="font-mono text-sm font-medium text-[#e4e7ec] tabular-nums">
+                {deskCount}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={2}
+              max={1000}
+              step={2}
+              value={deskCount}
+              onChange={(e) => setDeskCount(Number(e.target.value))}
+              style={{ '--slider-pct': `${deskSliderPct}%` } as React.CSSProperties}
+              className="veil-slider"
+            />
+            <div className="mt-2 flex justify-between font-mono text-[11px] text-[#7c8594]">
+              <span>2</span>
+              <span>500</span>
+              <span>1,000 desks</span>
+            </div>
+          </div>
 
-          <button
-            onClick={onDownloadReceipt}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.15] bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-white hover:bg-white/[0.1] transition shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export Receipt JSON
-          </button>
+          <div className="mt-6 pt-4 border-t border-white/[0.06] space-y-2.5 font-mono text-xs tabular-nums">
+            <div className="flex justify-between">
+              <span className="text-[#8d96a6] font-sans">Legacy Accounts</span>
+              <span className="text-[#7c8594] line-through">
+                {legacyReserveXlm.toLocaleString()} XLM
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#cbd2de] font-sans">VEIL-30 CAP-84</span>
+              <span className="text-emerald-400 font-medium">0 XLM</span>
+            </div>
+            <div className="pt-2.5 border-t border-white/[0.05] flex justify-between text-[#8d96a6] text-[11px]">
+              <span className="font-sans">Protocol 30 Ledger</span>
+              <span>
+                #{ledger?.sequence ?? '—'} (v{ledger?.protocolVersion ?? 30})
+              </span>
+            </div>
+          </div>
         </div>
       </div>
-
-      {/* CAP-84 W... Reserve Savings */}
-      <div className="veil-surface rounded-xl p-5 sm:p-6 flex flex-col justify-between">
-        <div>
-          <div className="flex items-center gap-2 mb-5">
-            <Layers className="h-4 w-4 text-zinc-300" />
-            <h3 className="text-[15px] font-medium text-white tracking-tight">
-              CAP-84 W… Reserve Savings
-            </h3>
-          </div>
-
-          <div className="flex justify-between items-baseline text-[13px] mb-3">
-            <span className="text-zinc-300">Institutional Desks</span>
-            <span className="font-mono text-base font-semibold text-white tabular-nums">
-              {deskCount}
-            </span>
-          </div>
-          <input
-            type="range"
-            min={2}
-            max={1000}
-            step={2}
-            value={deskCount}
-            onChange={(e) => setDeskCount(Number(e.target.value))}
-            style={{ '--slider-pct': `${deskSliderPct}%` } as React.CSSProperties}
-            className="veil-slider"
-          />
-          <div className="mt-2 flex justify-between font-mono text-xs text-zinc-400">
-            <span>2</span>
-            <span>500</span>
-            <span>1,000 desks</span>
-          </div>
-        </div>
-
-        <div className="mt-6 space-y-2.5 veil-well rounded-lg p-4 font-mono text-[13px] tabular-nums">
-          <div className="flex justify-between">
-            <span className="text-zinc-400 font-sans">Legacy Accounts</span>
-            <span className="text-zinc-400 line-through">{legacyReserveXlm.toLocaleString()} XLM</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-zinc-200 font-sans">VEIL-30 CAP-84</span>
-            <span className="text-emerald-400 font-semibold">0 XLM</span>
-          </div>
-          <div className="pt-2.5 border-t border-white/[0.08] flex justify-between text-zinc-300 text-xs">
-            <span className="font-sans">CAP-88 Ledger</span>
-            <span>#{ledger?.sequence ?? '—'} (v{ledger?.protocolVersion ?? 30})</span>
-          </div>
-        </div>
-      </div>
-    </div>
+    </section>
   );
 };

@@ -1,7 +1,9 @@
 import {
+  Account,
   Address,
   Contract,
   Keypair,
+  MuxedAccount,
   Networks,
   Operation,
   StrKey,
@@ -132,6 +134,15 @@ export function encodeMuxedContractAddress(
   idBuf.writeBigUInt64BE(deskId);
   const wStr = StrKey.encodeMuxedContract(Buffer.concat([rawCid, idBuf]));
   return { wStr, scVal: Address.fromString(wStr).toScVal() };
+}
+
+export function encodeMuxedAccountAddress(
+  pubKeyStr: string,
+  muxedId: bigint
+): { mStr: string; scVal: xdr.ScVal } {
+  const muxed = new MuxedAccount(new Account(pubKeyStr, '0'), muxedId.toString());
+  const mStr = muxed.accountId();
+  return { mStr, scVal: Address.fromString(mStr).toScVal() };
 }
 
 function extractMetrics(sim: rpc.Api.SimulateTransactionSuccessResponse): TxMetrics {
@@ -357,10 +368,18 @@ export async function fetchLiveRedStoneCollar(
 }
 
 export async function fetchLatestLedgerTelemetry(): Promise<LedgerTelemetry> {
-  const latest = await sorobanServer.getLatestLedger();
+  const latest = (await sorobanServer.getLatestLedger()) as unknown as {
+    sequence: number | string;
+    protocolVersion: number | string;
+    closeTime?: number | string;
+  };
+  const closeTimeSec =
+    latest.closeTime !== undefined && Number(latest.closeTime) > 0
+      ? Number(latest.closeTime)
+      : Math.floor(Date.now() / 1000);
   return {
     sequence: Number(latest.sequence),
-    closeTimeSec: Math.floor(Date.now() / 1000),
+    closeTimeSec,
     protocolVersion: Number(latest.protocolVersion),
   };
 }

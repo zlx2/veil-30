@@ -1,14 +1,27 @@
 use soroban_sdk::crypto::bn254::{Bn254G1Affine, Bn254G2Affine};
 use soroban_sdk::{contracterror, contracttype, Address, BytesN, String, Vec, U256};
 
-pub const BAL_TREE_DEPTH: u32 = 8;
-pub const ASP_TREE_DEPTH: u32 = 4;
-pub const QUOTE_TREE_DEPTH: u32 = 4;
-pub const BAL_TREE_CAPACITY: u32 = 1 << BAL_TREE_DEPTH;
-pub const ASP_TREE_CAPACITY: u32 = 1 << ASP_TREE_DEPTH;
-pub const QUOTE_TREE_CAPACITY: u32 = 1 << QUOTE_TREE_DEPTH;
+// End-to-end tree depths & capacities (aligned with DarkRFQSettle.circom v3)
+pub const BAL_TREE_DEPTH: u32 = 10;
+pub const ASP_TREE_DEPTH: u32 = 10;
+pub const QUOTE_TREE_DEPTH: u32 = 6;
+pub const BAL_TREE_CAPACITY: u32 = 1 << BAL_TREE_DEPTH; // 1,024 notes
+pub const ASP_TREE_CAPACITY: u32 = 1 << ASP_TREE_DEPTH; // 1,024 institutional desks
+pub const QUOTE_TREE_CAPACITY: u32 = 1 << QUOTE_TREE_DEPTH; // 64 sealed quotes per epoch
+
+// Root ring buffer capacities
 pub const BAL_ROOT_HISTORY_SIZE: u32 = 32;
+pub const ASP_ROOT_HISTORY_SIZE: u32 = 8;
 pub const QUOTE_ROOT_HISTORY_SIZE: u32 = 16;
+
+// Protocol security limits
+pub const MAX_QUOTES_PER_DESK_PER_EPOCH: u32 = 8;
+pub const MAX_MEMO_LEN: u32 = 128;
+pub const MAX_SPREAD_BPS: u32 = 1_000; // Max +/- 10% oracle collar
+pub const MAX_ORACLE_AGE_SEC: u64 = 86_400; // Max 24h oracle staleness window
+pub const MAX_ORACLE_FUTURE_SKEW_SEC: u64 = 300; // Max +5m future timestamp skew
+
+// Fixed-point & circuit constants
 pub const PRICE_SCALE: u128 = 10_000_000;
 pub const REDSTONE_DECIMALS_SCALE: u128 = 100_000_000;
 pub const EXPECTED_PUBLIC_INPUTS: u32 = 12;
@@ -53,6 +66,14 @@ pub enum VeilError {
     InvalidMerklePath = 30,
     InvalidMerkleRoot = 31,
     DepositBelowMinimum = 32,
+    DeskRevoked = 33,
+    DuplicatePublicKey = 34,
+    EpochAlreadyExists = 35,
+    QuoteNotFound = 36,
+    DeskEpochQuoteCapExceeded = 37,
+    InvalidMemo = 38,
+    InvalidOracleTimestamp = 39,
+    UnexpectedTransferAmount = 40,
 }
 
 #[contracttype]
@@ -80,7 +101,7 @@ pub struct Groth16Proof {
     pub c: Bn254G1Affine,
 }
 
-/// 12 public inputs matching hardened DarkRFQSettle.circom (Zero counterparty identity leakage!)
+/// 12 public inputs matching hardened DarkRFQSettle.circom v3 (zero counterparty identity leakage).
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SettlementPublicInputs {
@@ -117,11 +138,21 @@ pub struct ClearinghouseConfig {
 pub struct ClearinghouseState {
     pub asp_root: U256,
     pub asp_next_index: u32,
+    pub latest_epoch_id: u64,
     pub quote_root: U256,
     pub quote_next_index: u32,
     pub bal_root: U256,
     pub bal_next_index: u32,
     pub total_settlements: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EpochState {
+    pub epoch_id: u64,
+    pub deadline_ts: u64,
+    pub quote_root: U256,
+    pub quote_next_index: u32,
 }
 
 #[contracttype]
@@ -192,40 +223,54 @@ pub struct DeskOnboardingItem {
 }
 
 /// Storage keys (NEVER use MuxedAddress as a storage key; always extract u64 desk_id).
+/// Global singleton tree state lives in Instance storage; unbounded maps live in Persistent storage.
 #[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
+    // --- INSTANCE STORAGE (extended atomically on every mutating call & extend_ttl) ---
     Config,
     VerificationKey,
-    // ASP Merkle Tree (depth 4, 16 institutional desks per clearinghouse)
+    // Updatable Depth-10 ASP Tree singleton state & 8-root history
     AspRoot,
     AspNextIndex,
-    AspFilledSubtree(u32),
     AspZero(u32),
-    // Unlinkable Quote Merkle Tree (depth 4, 16 sealed quotes per clearinghouse)
-    QuoteRoot,
-    QuoteNextIndex,
-    QuoteFilledSubtree(u32),
+    AspRootHistory(u32),
+    AspRootHistoryIdx,
+    // Shared empty zero-hashes for Depth-6 Per-Epoch Quote Trees
     QuoteZero(u32),
-    QuoteRootHistory(u32),
-    QuoteRootHistoryIdx,
-    KnownQuoteRoot(U256),
-    QuoteCommitSeen(U256),
-    QuoteNullifierSpent(U256),
-    // Shielded Balance Merkle Tree (depth 8, 256 notes)
+    QuoteEmptyRoot,
+    // Incremental Depth-10 Shielded Balance Tree singleton state
     BalRoot,
     BalNextIndex,
     BalFilledSubtree(u32),
     BalZero(u32),
-    BalRootHistory(u32),
     BalRootHistoryIdx,
-    KnownBalRoot(U256),
-    // Institutional Registry & Epochs
-    DeskInfo(u64),
-    EpochDeadline(u64),
-    // Balance Nullifiers & Deposit Deduplication
-    NullifierSpent(U256),
-    DepositSaltUsed(U256),
-    // Telemetry
+    // Telemetry & latest epoch pointer
     TotalSettlements,
+    LatestEpochId,
+
+    // --- PERSISTENT STORAGE (unbounded per-entity / per-epoch entries with explicit TTL bumps) ---
+    // Sparse updatable ASP nodes (level 0..9, index 0..1023)
+    AspNode(u32, u32),
+    // Institutional Registry & Revocation
+    DeskInfo(u64),
+    DeskRevoked(u64),
+    PkHashUsed(U256),
+    // Per-Epoch Immutable Deadlines & Depth-6 Quote Trees (64 quotes/epoch)
+    EpochDeadline(u64),
+    EpochQuoteRoot(u64),
+    EpochQuoteNextIndex(u64),
+    EpochQuoteFilledSubtree(u64, u32),
+    EpochQuoteRootHistory(u64, u32),
+    EpochQuoteRootHistoryIdx(u64),
+    KnownEpochQuoteRoot(u64, U256),
+    DeskEpochQuoteCount(u64, u64),
+    // Quote ownership & nullifiers
+    QuoteCommitSeen(U256),
+    QuoteNullifierSpent(U256),
+    // Shielded Balance Root History & Nullifiers / Deposit Deduplication
+    BalRootHistory(u32),
+    KnownBalRoot(U256),
+    NullifierSpent(U256),
+    DepositCommUsed(U256),
 }

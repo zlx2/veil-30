@@ -21,33 +21,33 @@ interface AttackLabProps {
 const ATTACK_CARDS = [
   {
     id: 'insolvency' as const,
-    pill: 'BN254 Pairing',
+    primitive: 'BN254 Groth16 Pairing',
     title: 'Tampered Balance Note',
-    desc: 'Inflated shielded note against native BN254 Groth16 verifier',
+    desc: 'Mutates new_buyer_note (+1) on a 22,145-constraint proof against native BN254.',
     gate: 'Error #29 · InvalidGroth16Proof',
     requiresSettled: false,
   },
   {
     id: 'oracle' as const,
-    pill: 'RedStone ±5%',
+    primitive: 'RedStone ±5% Collar',
     title: '+10% Oracle Collar Breach',
-    desc: 'Execution price pushed outside live RedStone fair price band',
+    desc: 'Pushes execution bounds outside the live RedStone XLM/USD fair price band.',
     gate: 'Error #28 · OracleCollarViolation',
     requiresSettled: false,
   },
   {
     id: 'mldsa' as const,
-    pill: 'CAP-87 FIPS-204',
+    primitive: 'CAP-87 FIPS-204',
     title: '1-Bit Flipped ML-DSA-65 Sig',
-    desc: 'Single-bit tamper inside 3,309B post-quantum quote signature',
+    desc: 'Flips 1 bit inside the real registered 3,309B post-quantum quote signature.',
     gate: 'CAP-87 · Crypto InvalidInput',
     requiresSettled: false,
   },
   {
     id: 'replay' as const,
-    pill: 'Nullifier Set',
+    primitive: 'Unlinkable Nullifier Set',
     title: 'Historical Quote Replay',
-    desc: 'Re-submits spent unlinkable quote & balance nullifier',
+    desc: 'Replays a spent quote & balance nullifier from a settled dark-pool fill.',
     gate: 'Error #21 · QuoteNullifierSpent',
     requiresSettled: true,
   },
@@ -65,14 +65,15 @@ export const AttackLab: React.FC<AttackLabProps> = ({
   const anyRunning = Object.values(results).some((r) => r.status === 'running');
 
   return (
-    <div className="space-y-4 veil-enter">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="veil-stage rounded-2xl overflow-hidden veil-enter">
+      {/* Unified Header Bar */}
+      <div className="px-5 py-4 border-b border-white/[0.06] bg-[#0d1016]/90 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <ShieldAlert className="h-4 w-4 text-zinc-300" />
-          <h3 className="text-[15px] font-medium text-white tracking-tight">
+          <ShieldAlert className="h-4 w-4 text-[#98a1b0]" />
+          <h3 className="text-[14px] font-medium text-[#e4e7ec] tracking-tight">
             Live Soroban VM Cryptographic Attack Tests
           </h3>
-          <span className="rounded-md border border-white/[0.12] bg-white/[0.05] px-2.5 py-0.5 font-mono text-xs text-zinc-200">
+          <span className="font-mono text-[11px] text-[#7c8594]">
             {isReferenceTarget ? 'Ref' : 'Live'} · {targetContractId.slice(0, 6)}…{targetContractId.slice(-4)}
           </span>
         </div>
@@ -80,41 +81,50 @@ export const AttackLab: React.FC<AttackLabProps> = ({
         <button
           onClick={onRunAllAttacks}
           disabled={!readyForPreSettleAttacks || anyRunning}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-[13px] font-medium text-zinc-950 hover:bg-zinc-100 transition active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
+          className="veil-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {anyRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
+          {anyRunning ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Zap className="h-3.5 w-3.5" />
+          )}
           Fire All Live Attacks
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {ATTACK_CARDS.map((card) => {
+      {/* Monolithic 2x2 Architectural Grid (No stacked box clutter) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 border-collapse">
+        {ATTACK_CARDS.map((card, i) => {
           const r = results[card.id] || { id: card.id, status: 'idle' };
           const enabled = card.requiresSettled ? readyForReplayAttack : readyForPreSettleAttacks;
           const isBlocked = r.status === 'rejected';
+          const borderClasses = `${i >= 2 ? 'md:border-t md:border-white/[0.06]' : ''} ${
+            i % 2 === 1 ? 'md:border-l md:border-white/[0.06]' : ''
+          }`;
           return (
             <div
               key={card.id}
-              className="veil-surface rounded-xl p-5 flex flex-col justify-between gap-4"
+              className={`p-5 sm:p-6 flex flex-col justify-between gap-4 ${borderClasses}`}
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <div className="mb-1.5">
-                    <span className="text-xs font-medium text-zinc-400">{card.pill}</span>
+                  <div className="font-mono text-[11px] text-[#7c8594] mb-1.5">
+                    {card.primitive}
                   </div>
-                  <h4 className="text-[15px] font-medium text-white tracking-tight">
+                  <h4 className="text-[15px] font-medium text-[#e4e7ec] tracking-tight">
                     {card.title}
                   </h4>
-                  <p className="text-[13px] text-zinc-300 mt-1 leading-relaxed">{card.desc}</p>
-                  <div className="font-mono text-xs text-zinc-400 mt-2">{card.gate}</div>
+                  <p className="text-[13px] text-[#98a1b0] mt-1 leading-relaxed">{card.desc}</p>
+                  <div className="font-mono text-[11px] text-[#7c8594] mt-2.5">{card.gate}</div>
                 </div>
+
                 <button
                   onClick={() => onRunAttack(card.id)}
                   disabled={!enabled || r.status === 'running'}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/[0.15] bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.1] transition active:scale-[0.97] disabled:opacity-35 shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-[#cbd2de] hover:bg-white/[0.07] hover:text-[#e4e7ec] transition active:scale-[0.98] disabled:opacity-35 shrink-0"
                 >
                   {r.status === 'running' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3 w-3 animate-spin" />
                   ) : (
                     <Play className="h-3 w-3" />
                   )}
@@ -122,34 +132,37 @@ export const AttackLab: React.FC<AttackLabProps> = ({
                 </button>
               </div>
 
-              {isBlocked && (
-                <div className="veil-enter veil-well rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white shrink-0">
-                    <ShieldCheck className="h-4 w-4 text-emerald-400" /> Blocked On-Chain
+              {isBlocked ? (
+                <div className="veil-enter rounded-lg border border-white/[0.06] bg-[#0b0e13] px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#dce1ea] shrink-0">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                    Rejected by VM
                     {r.elapsedMs !== undefined && (
-                      <span className="font-mono text-xs font-normal text-zinc-400 tabular-nums">
+                      <span className="font-mono text-[11px] font-normal text-[#7c8594] tabular-nums">
                         {r.elapsedMs}ms
                       </span>
                     )}
                   </span>
                   <span
-                    className="font-mono text-xs text-rose-400 truncate"
+                    className="font-mono text-[11px] text-rose-400/90 truncate"
                     title={r.rawError}
                   >
                     {r.rawError}
                   </span>
                 </div>
-              )}
-
-              {r.status === 'error' && (
-                <div className="veil-enter rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-mono text-rose-300">
+              ) : r.status === 'error' ? (
+                <div className="veil-enter rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-3 py-2 text-xs font-mono text-rose-300">
                   {r.rawError}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-white/[0.06] px-3.5 py-2 text-[11px] font-mono text-[#6e7785]">
+                  Ready · Executes live read-only Soroban VM simulation (~350ms)
                 </div>
               )}
             </div>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 };

@@ -1,23 +1,23 @@
-# VEIL-30 — Post-Quantum, Zero-Knowledge Institutional RWA & Treasury Sealed-Bid Clearinghouse
+# VEIL-30 — Post-Quantum, Zero-Knowledge Institutional RWA & Treasury Clearinghouse (v3 Hardened)
 
 [![CI](https://github.com/zlx2/veil-30/actions/workflows/ci.yml/badge.svg)](https://github.com/zlx2/veil-30/actions/workflows/ci.yml)
 [![Deploy Pages](https://github.com/zlx2/veil-30/actions/workflows/deploy-pages.yml/badge.svg)](https://zlx2.github.io/veil-30/)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Zero--Wallet_Terminal-10b981?style=flat)](https://zlx2.github.io/veil-30/)
-[![Stellar Protocol 30](https://img.shields.io/badge/Stellar-Protocol_30_(CAP--75%2F84%2F87%2F88)-38bdf8?style=flat)](https://stellar.expert/explorer/testnet/contract/CA5EUBHN3OLYZVPAKMA65KFVFGSQXRIYDZUY3Z77CVTXBNLK2YUW2RGC)
+[![Stellar Protocol 30](https://img.shields.io/badge/Stellar-Protocol_30_(CAP--75%2F84%2F87)-38bdf8?style=flat)](https://stellar.expert/explorer/testnet/contract/CBGH7UVKFTD4WFZNBCW62Q523SYICOW2LAH5HQ4QJ3GMY7THSMKEEVR7)
 [![License: MIT](https://img.shields.io/badge/License-MIT-slate.svg)](./LICENSE)
 
 > **Live Zero-Wallet Demo**: **[https://zlx2.github.io/veil-30/](https://zlx2.github.io/veil-30/)** · **Built for Stellar Hacks: Full Orbit 2026 ("The '26 Year in Review")**
 >
-> **Two institutional desks fund one Soroban clearinghouse via zero-reserve `CAP-84 W…` muxed addresses, commit sealed RWA quotes authenticated with NIST Post-Quantum `CAP-87 ML-DSA-65` into an unlinkable Poseidon Quote Tree, and settle atomically inside a live RedStone oracle price collar verified by native `BN254 Groth16` + `CAP-75 Poseidon`—exposing zero counterparty identities, zero trade direction, zero sizes, and zero limit prices on-chain.**
+> **Clear Tokenized Treasuries. Leak Nothing On-Chain.** Two institutional desks deposit into one Soroban clearinghouse via zero-reserve **`CAP-84 W…`** muxed addresses (using a hiding **`salt_comm`** commitment so deposits cannot be linked to settlements), commit sealed RWA quotes authenticated with NIST Post-Quantum **`CAP-87 ML-DSA-65`** into a per-epoch Poseidon Quote Tree, settle atomically at **circuit-enforced exact midpoint** inside a live RedStone ±5% oracle collar verified by native **`BN254 Groth16`** + **`CAP-75 Poseidon`** (emitting encrypted AES-256-GCM recovery memos), and exit directly to **`CAP-84 M…`** muxed custodian addresses—exposing zero counterparty identities, trade directions, prices, or sizes in `settle_rfq`.
 
 <p align="center">
-  <img src="./docs/screenshot-desk.png" alt="VEIL-30 Settlement Desk — Live RedStone Collar & Dual Ledger Privacy Contrast" width="100%" />
+  <img src="./docs/screenshot-desk.png" alt="VEIL-30 Settlement Desk — Private Desks, Protocol 30 Veil & Public Zero-Leak Ledger" width="100%" />
 </p>
 
 <details>
-<summary><strong>Preview: Live Soroban VM Cryptographic Attack Lab (4/4 Blocked On-Chain)</strong></summary>
+<summary><strong>Preview: Live Soroban VM Cryptographic Attack Lab (4/4 Rejected by VM in ~0.4s)</strong></summary>
 <p align="center">
-  <img src="./docs/screenshot-attack-lab.png" alt="VEIL-30 Attack Lab — 4/4 Live Soroban VM Attacks Blocked" width="100%" />
+  <img src="./docs/screenshot-attack-lab.png" alt="VEIL-30 Attack Lab — 4/4 Live Soroban VM Attacks Rejected" width="100%" />
 </p>
 </details>
 
@@ -25,20 +25,20 @@
 
 ## Why VEIL-30 Fits Stellar 2026 ("Full Orbit")
 
-In 2026, Stellar matured into an institutional Real-World Asset (RWA) & tokenized treasury settlement rail while shipping four landmark protocol upgrades. VEIL-30 weaves **all four** into a single non-gimmick institutional financial primitive—every protocol feature is a mathematical necessity:
+VEIL-30 weaves Stellar's native cryptographic and institutional primitives into a single cohesive non-custodial dark clearinghouse—every primitive is load-bearing:
 
-| Stellar 2026 Upgrade | How VEIL-30 Uses It | Measured Live Testnet Cost |
+| Stellar Protocol Upgrade | How VEIL-30 v3 Uses It | Measured Live Testnet Cost |
 | :--- | :--- | :---: |
-| **P25/26 Native BN254 Groth16** (`g1_msm` + `pairing_check`) | Verifies 15,906-constraint `DarkRFQSettle.circom` unlinkable settlement proof over **12 on-chain public inputs** (Quote Tree inclusion, load-bearing ASP compliance, solvency, deterministic anti-bricking salts, limit prices, oracle collar, value conservation) | **56.36M / 100M CPU** (`settle_rfq` total, 43.6% headroom) |
-| **P25/26 CAP-75 Native Poseidon** (`poseidon_permutation`) | Maintains Depth-4 ASP whitelist tree, Depth-4 unlinkable Quote Tree, and Depth-8 shielded margin Merkle tree on-chain; `bootstrap_session` reuses one `PoseidonEngine` across batch desk onboarding | **15.79M / 100M CPU** (`bootstrap_session`: 2 desks + Epoch #1) |
-| **P30 CAP-87 NIST FIPS-204 ML-DSA-65** (`ml_dsa_65_verify`) | Quantum-resistant authorization (`1,952B` PK, `3,309B` sig, domain-separated `VEIL30:QUOTE:V1` / `VEIL30:CANCEL:V1` / `VEIL30:WITHDRAW:V1`) for quote commit, cancellation, and treasury exit | **12.51M / 100M CPU** (`commit_quote` incl. Quote Tree insert, 12.5%) |
-| **P30 CAP-84 Muxed Contract Addresses** (`W…`) | Zero-reserve multi-desk deposit routing into a single shared clearinghouse vault with native SAC `to_muxed_id` event attribution + anti-DoS `min_deposit_amount` | **19.40M / 100M CPU** (`deposit_margin`, 0 XLM incremental reserve) |
-| **P30 CAP-88 Millisecond Ledger Safety + Atomic `__constructor`** | Atomic deployment/initialization (zero front-running), explicit Soroban `extend_ttl` storage lifecycle, and CAP-88-safe epoch deadline guards (`<=`) | **26.14M / 100M CPU** (atomic `__constructor` deploy) |
-| **Live RedStone Testnet Oracle** | Cross-contract live `XLM/USD` feed (`CBIHT4HVR…`) with strict `min(package_timestamp, write_timestamp)` freshness enforcement and ±5.00% fair execution collar | **1.15M CPU** cross-contract read |
+| **Native BN254 Groth16** (`g1_msm` + `pairing_check`) | Verifies **22,145-constraint** `DarkRFQSettle.circom` v3 over **12 public inputs**: hiding `salt_comm` unlinkability, exact midpoint pricing (`2*exec + mid_rem == bid + ask`), exact `min(buyer, seller)` anti-dust fill, Depth-10 ASP revocation check, Depth-6 per-epoch Quote Tree, Depth-10 Balance Tree, live RedStone collar | **60.49M / 100M CPU** (`settle_rfq` live Testnet, 39.5% headroom) |
+| **CAP-75 Native Poseidon** (`poseidon_permutation`) | Maintains **Depth-10 updatable ASP tree (1,024 desks + `revoke_desk`)**, **Depth-6 per-epoch Quote Tree (64/epoch, unlimited epochs)**, and **Depth-10 Balance Tree (1,024 notes)** on-chain with Instance-stored singletons | **19.37M / 100M CPU** (`deposit_margin` + `salt_comm` + delta check) |
+| **P30 CAP-87 NIST FIPS-204 ML-DSA-65** (`ml_dsa_65_verify`) | Quantum-resistant authorization (`1,952B` PK, `3,309B` sig, domain-separated `VEIL30:QUOTE:V3` / `VEIL30:CANCEL:V3` / `VEIL30:WITHDRAW:V3`) for quote commit, ownership-bound cancellation, and two-way muxed exit | **16.77M / 100M CPU** (`commit_quote`) · **9.40M CPU** (`cancel_quote`) |
+| **P30 CAP-84 Two-Way Muxed Addresses** (`W…` & `M…`) | Zero-reserve `W…` vault deposits (up to **1,024 desks** = 0 XLM incremental reserve) AND direct `M…` muxed withdrawals back to institutional custodian accounts | **24.20M / 100M CPU** (`withdraw_margin` to `M…` muxed id) |
+| **Live RedStone Testnet Oracle** | Cross-contract `read_price_data_for_feed("XLM")` with `min(package_ts, write_ts)` freshness + future-skew guards (`<= now + 300s`) and ±5.00% execution collar *(Testnet tolerance: 24h for Testnet relayer cadence; Mainnet: 300s)* | **~1.2M CPU** cross-contract read |
+| **Protocol 30 Runtime Hygiene** | Atomic P22 `__constructor` (validates non-identity G1/G2 VK points), permissionless `extend_ttl()` on both contracts, Instance-backed tree singletons, full SEP-41 `tUSTB` (`burn_from` included), and live RPC ledger header timestamps | **48.1 KB** optimized WASM (`wasm32v1-none`) |
 
 ---
 
-## How to Run (Zero Wallet, Zero Config, 60 Seconds)
+## How to Run (Zero Wallet, Zero Config)
 
 ### 1. Run the Zero-Wallet Institutional Terminal Locally (or Open [Live Demo](https://zlx2.github.io/veil-30/))
 ```bash
@@ -47,104 +47,88 @@ npm install
 npm --prefix web install
 npm run dev
 ```
-Open the local URL (default `http://localhost:5173`) and click **`Run Full Live Demo`** (1-click end-to-end) or **`Step-by-Step`** (interactive per-step control):
-1. **Parallel Auto-Funding & Atomic Deployment**: Dual Friendbot funding + parallel atomic `Veil30Clearinghouse` deployment (`Operation.createCustomContract` + `__constructor`) & `tUSTB` minting, followed by single-tx `bootstrap_session` onboarding both ML-DSA-65 desks and Epoch #1—zero Freighter wallet, zero CAPTCHA, zero state collisions across concurrent judges.
-2. **CAP-84 `W…` Margin Deposits**: Routes `100 XLM` (Desk Alpha) + `10 tUSTB` (Desk Beta) through zero-reserve `W…` muxed addresses into the on-chain Depth-8 CAP-75 Poseidon Balance Tree.
-3. **Unlinkable Sealed Quotes + Browser Groth16 Settlement**: Adjust sealed bid/ask prices inside the live RedStone ±5% collar gauge, sign with **ML-DSA-65** (~16ms), seal into the Depth-4 Quote Tree, prove the 15,906-constraint **BN254 Groth16** circuit in browser WASM (zero COOP/COEP headers), and settle atomically on Testnet.
-4. **Instant Live Soroban VM Attack Lab**: Switch to the **Attack Lab** tab and fire all 4 live Soroban VM attack simulations (works immediately against the verified Reference Clearinghouse or your live isolated session): tampered balance note -> `#29`, +10% oracle collar manipulation -> `#28`, 1-bit flipped ML-DSA-65 signature -> `Crypto InvalidInput`, historical quote replay -> `#21`.
-5. **Post-Quantum Exit & Offline Audit**: Withdraw Desk Alpha's settled `tUSTB` + `XLM` using **ML-DSA-65**, export the receipt JSON from **Benchmarks & Audit**, and verify it independently with the 7-check CLI below.
+Open the local URL (default `http://localhost:5173`):
+1. **Instant 0.4s Cryptographic Verification (`Test 4 Attacks`)**: Click **`Test 4 Attacks 0.4s`** in the hero to run 4 real Soroban VM attack simulations directly against the live v3 Reference Clearinghouse:
+   - Mutated `new_buyer_note (+1)` on valid Groth16 proof -> `Error(Contract, #29)`
+   - +10% Oracle Collar Breach -> `Error(Contract, #28)`
+   - 1-bit flipped **real registered** `commitQuoteAlpha` ML-DSA-65 signature -> `Error(Crypto, InvalidInput)`
+   - Historical quote & balance nullifier replay -> `Error(Contract, #21)`
+2. **Full Live Testnet Cycle (`Run Live Settlement` or `Step-by-Step`)**: Auto-funds fresh ephemeral Testnet accounts via Friendbot, deploys an isolated v3 `Veil30Clearinghouse` atomically via `__constructor`, deposits `100 XLM` + `10 tUSTB` via `CAP-84 W…` with hiding `salt_comm`, seals `CAP-87 ML-DSA-65` quotes, proves the 22,145-constraint **BN254 Groth16** circuit in browser WASM (~1.1s), emits AES-256-GCM encrypted recovery memos in `settle_rfq`, and withdraws directly to a `CAP-84 M…` muxed account. *(Note: 7 sequential Testnet L1 ledger closes take ~45–55s total.)*
 
-### 2. Independent 7-Check Offline + On-Chain Verifier CLI
-Verify our pre-recorded reference Testnet settlement (or any receipt JSON downloaded from the web terminal):
+### 2. Independent 8-Check Byte-for-Byte Cryptographic & On-Chain Verifier CLI
+Verify our live v3 Reference Testnet settlement (or any receipt JSON exported from **Benchmarks & Audit**):
 ```bash
 npm run verify -- scripts/reference-receipt.json
 ```
-Expected output:
+Verified output against live Stellar Testnet:
 ```text
-[PASS 1/7] Offline BN254 Groth16 proof verified mathematically (12 public inputs valid)
-[PASS 2/7] All 8 Stellar Testnet transactions confirmed SUCCESS on-chain
-[PASS 3/7] CAP-84 W... muxed transfer events verified on-chain (to_muxed_id confirmed for both desks)
-[PASS 4/7] On-chain rfq_settled_event matches Groth16 public signals bit-for-bit & leaks ZERO identities/quotes/prices/sizes
-[PASS 5/7] On-chain RedStone collar containment verified: proof=[8.1770, 8.7702] ⊆ live=[8.0499, 8.8973] XLM/tUSTB
-[PASS 6/7] Live Testnet ledger storage confirms all 4 nullifiers (2 balance + 2 unlinkable quote) permanently spent
-[PASS 7/7] Live on-chain contract VerificationKey matches canonical verification_key.json bit-for-bit
-VERDICT: ALL 7 CRYPTOGRAPHIC & ON-CHAIN AUDIT CHECKS PASSED (100%)
+[PASS 1/8] Offline BN254 Groth16 pairing verified mathematically (all 12/12 public signals valid in Fr)
+[PASS 2/8] All 8 Stellar Testnet txs SUCCESS; quote_committed_event (Alpha/Beta) & margin_withdrawn_event strictly verified
+[PASS 3/8] Strict CAP-84 two-way muxed transfers verified (exact token emitters, vault target & to_muxed_id)
+[PASS 4/8] Strict rfq_settled_event matches all 12/12 Groth16 signals, encrypted memos (90B/90B), ZERO plaintext leaks
+[PASS 5/8] Live Soroban RPC state verified (roots, 4 spent nullifiers, & RedStone oracle address)
+[PASS 6/8] Live RedStone oracle collar verified: proof=[8.3997, 9.0090] ⊆ live=[8.2691, 9.1396] XLM/tUSTB
+[PASS 7/8] 100% byte-for-byte VK (alpha, beta, gamma, delta + 13 IC = 1,280B) & WASM hash (74e9f4bb7709...) verified
+[PASS 8/8] True deposit -> settle unlinkability verified (XDR salt_comm cannot derive nullifiers; zero DepositSaltUsed keys)
+VERDICT: ALL 8/8 CRYPTOGRAPHIC & ON-CHAIN AUDIT CHECKS PASSED (100%)
 ```
 
 ---
 
-## Verified Live Stellar Testnet Deployments & Transaction Proofs
+## Verified Live Stellar Testnet v3 Deployments & Transaction Proofs
 
-All contracts were compiled with `soroban-sdk = "30.0.0"` (`hazmat-crypto`), `stellar-cli 30.0.1`, `wasm32v1-none`, zero `clippy -D warnings` issues:
+Compiled with `soroban-sdk = "30.0.0"` (`hazmat-crypto`), `stellar-cli 30.0.1`, `wasm32v1-none`, zero `clippy -D warnings` issues:
 
-- **Reference `Veil30Clearinghouse` Contract**: [`CA5EUBHN3OLYZVPAKMA65KFVFGSQXRIYDZUY3Z77CVTXBNLK2YUW2RGC`](https://stellar.expert/explorer/testnet/contract/CA5EUBHN3OLYZVPAKMA65KFVFGSQXRIYDZUY3Z77CVTXBNLK2YUW2RGC)
-  - Verified Uploaded WASM Hash: `37e6506b1f7d0070b1c5969949c3af1580d6ef08968da9fffdbfc7734ed0054f` (`40,807 bytes` optimized)
-- **Demo Tokenized U.S. Treasury Bill (`tUSTB`, SEP-41 + CAP-84 + TTL)**: [`CB6AZUDQXUPO5EXENOSE7UT3LL4UNCM2U7MP7G5YV3N7AM3S72A22BJR`](https://stellar.expert/explorer/testnet/contract/CB6AZUDQXUPO5EXENOSE7UT3LL4UNCM2U7MP7G5YV3N7AM3S72A22BJR) (`6,385 bytes` optimized)
+- **Reference `Veil30Clearinghouse` v3**: [`CBGH7UVKFTD4WFZNBCW62Q523SYICOW2LAH5HQ4QJ3GMY7THSMKEEVR7`](https://stellar.expert/explorer/testnet/contract/CBGH7UVKFTD4WFZNBCW62Q523SYICOW2LAH5HQ4QJ3GMY7THSMKEEVR7)
+  - Optimized WASM Hash: `74e9f4bb7709f1e015da12d99fbe5a203fce26cb8bd6334182d1f07e8cf8c883` (`48,113 bytes`)
+- **Demo Tokenized U.S. Treasury Bill (`tUSTB` v3, full SEP-41 incl. `burn_from` + `extend_ttl`)**: [`CAZYT6IKWKSO3C2QGFNFYVIXKTMAYMHVEHFAXIIHJANKIMGWTKPXYEZU`](https://stellar.expert/explorer/testnet/contract/CAZYT6IKWKSO3C2QGFNFYVIXKTMAYMHVEHFAXIIHJANKIMGWTKPXYEZU)
+  - Optimized WASM Hash: `ea9b11ed03a42a74e3780ce05de7a9cb34a6c5a9a0b4a7eb5c448d7fa8fc52f2` (`7,169 bytes`)
 - **Native Testnet XLM SAC**: `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
 - **Live RedStone Testnet Oracle**: `CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`
-- **Compatible Testnet USDC SAC**: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
 
-### Reference Lifecycle Transactions (Clickable on Stellar Expert)
-
-| Step | Action | Testnet Transaction | Soroban CPU Budget |
+| Step | Action | Testnet Transaction | Live Testnet CPU |
 | :--- | :--- | :--- | :---: |
-| 1 | Atomic `__constructor` Deploy (BN254 VK + RedStone + 3 Trees) | [`db6083e6…77ad9`](https://stellar.expert/explorer/testnet/tx/db6083e68b9d263abaa47854cce3db1e57f88994a7897203e838658207377ad9) | 26.14M (26.1%) |
-| 2 | `bootstrap_session` (Desk Alpha + Beta ML-DSA-65 + Epoch #1 in 1 tx) | [`692d642a…5e0f094`](https://stellar.expert/explorer/testnet/tx/692d642a70e02983d9f597552484307c9723a935777d1a2399550ba5d5e0f094) | 15.79M (15.8%) |
-| 3 | `deposit_margin` Alpha (`W…` 100 XLM) & Beta (`W…` 10 tUSTB) | [`9faeac8d…4d2f3eb`](https://stellar.expert/explorer/testnet/tx/9faeac8db7c2d5c34ce2ae6811d790e02db5f823ca759f4a3bb451e3d4d2f3eb) / [`3b73b9d6…6bef0`](https://stellar.expert/explorer/testnet/tx/3b73b9d6dde4e14729ef35300d7dd33f5fd109e7808e711b1bd68e79af86bef0) | 19.40M (19.4%) |
-| 4 | `commit_quote` Alpha & Beta (`CAP-87 ML-DSA-65` + Quote Tree) | [`040597d0…54cfd0`](https://stellar.expert/explorer/testnet/tx/040597d01df4c62741f411126f46bd919ae1cdd5e023d9bbc20249a12e54cfd0) / [`b0f0fd27…504960`](https://stellar.expert/explorer/testnet/tx/b0f0fd273cad24b81e29e1a8a477a7b79501e9922b14cb082f45d42400504960) | 12.51M (12.5%) |
-| 5 | **`settle_rfq` (12-Input Unlinkable BN254 Groth16 + RedStone)** | [`c40e2c8a…565ec`](https://stellar.expert/explorer/testnet/tx/c40e2c8a015de0fb51d3cfa30701ac8ef6edd28878d890da2c3ac2a3d6d565ec) | **56.36M (56.4%)** |
-| 6 | **`withdraw_margin` (ML-DSA-65 + CAP-75 Poseidon Exit)** | [`8e29f77e…6f768`](https://stellar.expert/explorer/testnet/tx/8e29f77e59f01e8f4fc240eaa6ae149d8d188dc0c59c3fcb209087f61f06f768) | **20.48M (20.5%)** |
+| 1 | Atomic `__constructor` Deploy (v3 VK + RedStone + Instance Trees) | [`ed59b6f6…737ab0`](https://stellar.expert/explorer/testnet/tx/ed59b6f6aba91d71542f2da04e02f8e54d1f810273f5bcc1b2d266ee67737ab0) | Verified |
+| 2 | `bootstrap_session` (Depth-10 ASP + Epoch #1 Quote Tree) | [`8ae461b3…2ade7b`](https://stellar.expert/explorer/testnet/tx/8ae461b3c486f62096ad20235fb34324ce1b3c380780fb439fa6e8a91b2ade7b) | Verified |
+| 3 | `deposit_margin` Alpha (`W…` 100 XLM + `salt_comm`) & Beta (`W…` 10 tUSTB) | [`8be1f9e3…ad9e4d`](https://stellar.expert/explorer/testnet/tx/8be1f9e3bc5cc06319089797741b612967bbed7ca3a7af19f5c84a48cdad9e4d) / [`d38ac2d2…f09dc4`](https://stellar.expert/explorer/testnet/tx/d38ac2d2da152ac4bc9835ca986a7f3020e8cff3813b59597e852e04e0f09dc4) | 19.37M (19.4%) |
+| 4 | `commit_quote` Alpha & Beta (`VEIL30:QUOTE:V3` + Poseidon6) | [`f8d4cb89…c7842f`](https://stellar.expert/explorer/testnet/tx/f8d4cb89ec31d3df00b3751aebcac90507251ae419a3865d2e8d00246dc7842f) / [`e177abf8…b8205f`](https://stellar.expert/explorer/testnet/tx/e177abf82ad41e36ea5b5d31a068794a563c2baa9a38c3271e5064370cb8205f) | 16.77M (16.8%) |
+| 5 | **`settle_rfq` (22,145-Constraint Groth16 + AES-GCM Memos + RedStone)** | [`82f0e22b…1df620`](https://stellar.expert/explorer/testnet/tx/82f0e22b621308c8513bca4f7219d337bdc44feb3c425123e8556bf75d1df620) | **60.49M (60.5%)** |
+| 6 | **`withdraw_margin` (ML-DSA-65 + Depth-10 Path -> CAP-84 `M…` Exit)** | [`c190f946…725110`](https://stellar.expert/explorer/testnet/tx/c190f9465c3ad805c3da6af23ca2794070fcb0ab0ea50da436dc93b9b8725110) | **24.20M (24.2%)** |
+| 7 | `cancel_quote` (Ownership-Bound `VEIL30:CANCEL:V3`) + `extend_ttl` | [`9920cc17…9f8ac2c`](https://stellar.expert/explorer/testnet/tx/9920cc17cc3f4cb61fc95a1c329a901451e26d1ad32df04a0fdf7ebcb9f8ac2c) / [`1ef0b25c…7d8923`](https://stellar.expert/explorer/testnet/tx/1ef0b25cc40630795b5d959a901ae3f51cd8b804fd12d1d1d358ae73377d8923) | **9.40M (9.4%)** |
+
+---
+
+## Honest Security Boundaries & Trust Model
+
+Full specification and trade-offs are documented in [`DESIGN.md`](./DESIGN.md):
+- **Non-Custodial Verifiable Clearinghouse (On-Chain Privacy + Cryptographic Matching Integrity)**: Because one Groth16 witness matches two sealed quotes, the off-chain RFQ Coordinator sees plaintext quote inputs in memory during matching, while **zero** identities, directions, prices, or sizes ever touch Stellar validators or Stellar Expert, and Groth16 mathematically enforces solvency, exact midpoint pricing, exact `min(buyer, seller)` fill, ASP compliance, and RedStone collar bounds. Removing Coordinator visibility is a drop-in Phase 2 upgrade (TEE or 2PC/Collaborative SNARK) requiring zero Soroban contract changes.
+- **Trusted Setup Provenance**: Phase 1 uses Ethereum Foundation PSE `ppot_0080_15.ptau` ($2^{15}$); Phase 2 runs 3 independent contributions + a deterministic public beacon verified with `snarkjs zkey verify` (`ZKey Ok!`, reproducible via `npm run build:circuit`). Mainnet deployment would use a multi-organization Phase 2 ceremony or universal SRS.
+- **Testnet vs. Mainnet Oracle Parameters**: Deployed Testnet reference uses `max_oracle_age_sec = 86,400` (24h) to accommodate RedStone's public Testnet update cadence (~hourly; live feed age is surfaced directly in the terminal UI). Production Mainnet config tightens to `300s` and `±50–100 bps` with dual-feed RWA NAV pricing.
 
 ---
 
 ## Reproducible Testing & Build Commands
 
 ```bash
-# 1. Run Circom circuit valid + 11 adversarial attack soundness tests
+# 1. Run 22/22 Circom v3 valid + adversarial circuit soundness tests
 npm run test:circuit
 
-# 2. Run Rust Soroban contract tests (cross-language golden Groth16 + ML-DSA-65 + cancel + attacks + CPU metering)
-cargo test -p veil30-clearinghouse -p veil30-tustb-token -- --nocapture
+# 2. Run all 26 Rust Soroban contract tests (golden Groth16, ML-DSA-65, cross-desk cancel, revoke_desk, non-mocked auth, burn_from)
+cargo test --workspace -- --nocapture
 
-# 3. Verify zero lint warnings
-cargo clippy -p veil30-clearinghouse -p veil30-tustb-token -- -D warnings
+# 3. Verify zero lint warnings & compile release wasm32v1-none binaries
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo build --release --target wasm32v1-none -p veil30-clearinghouse -p veil30-tustb-token
 
-# 4. Build optimized Protocol 30 WASM binaries
-stellar contract build --manifest-path contracts/clearinghouse/Cargo.toml
-stellar contract build --manifest-path contracts/tustb_token/Cargo.toml
+# 4. Independently verify live Testnet receipt (8/8 checks incl. full 1,280B VK + WASM hash + unlinkability)
+npm run verify -- scripts/reference-receipt.json
 
-# 5. Build static web terminal bundle (includes vercel.json & Cloudflare _headers for 1-click deploy)
+# 5. Reproducibly rebuild DarkRFQSettle.circom & 3-contributor Phase 2 zkey (requires circom + ppot_0080_15.ptau)
+npm run build:circuit
+
+# 6. Build static web terminal bundle
 npm run build
-```
-
-### 1-Click Cloud Deployment (Vercel / Cloudflare Pages)
-- **Vercel**: Import this repository directly — root `vercel.json` automatically configures `installCommand`, `buildCommand`, `outputDirectory: "web/dist"`, and immutable caching headers for `/zk/*.wasm` and `/zk/*.zkey`.
-- **Cloudflare Pages**: Set Build Command to `npm --prefix web install && npm --prefix web run build` and Build Output Directory to `web/dist` (`web/public/_headers` handles WASM MIME & caching automatically).
-
----
-
-## Repository Structure
-
-```text
-veil-30/
-├── circuits/
-│   └── DarkRFQSettle.circom         # Single 15,906-constraint unlinkable BN254 Groth16 settlement circuit
-├── contracts/
-│   ├── clearinghouse/               # Veil30Clearinghouse Soroban Protocol 30 contract (modular Rust)
-│   ├── tustb_token/                 # Demo SEP-41 + CAP-84 + TTL tokenized U.S. Treasury Bill (tUSTB)
-│   └── gate_probe/                  # Phase 0 cryptographic seam verification contract
-├── shared/
-│   └── veil30-crypto.mjs            # Canonical cross-language Poseidon, Merkle, EIP-197 & canonical message builders
-├── cli/
-│   └── verify-receipt.mjs           # Independent 7-check offline + on-chain receipt auditor (`npm run verify`)
-├── scripts/
-│   ├── test-circuit.mjs             # Valid + 11 adversarial circuit attack test suite
-│   ├── gen-rust-golden.mjs          # Generates cross-language Rust <-> JS <-> Circom golden fixture
-│   ├── deploy-and-verify-testnet.mjs# Full Testnet deployment + E2E lifecycle + 5 attack proofs
-│   └── reference-receipt.json       # Verified live Testnet receipt for `npm run verify`
-├── web/                             # React 19 + Vite + TypeScript strict Zero-Wallet Terminal
-├── DESIGN.md                        # Deep cryptographic specification, trusted setup & honest trust model
-└── AGENTS.md                        # Engineering standards & AI agent governance notes
 ```
 
 ---

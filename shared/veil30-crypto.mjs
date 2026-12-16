@@ -1,18 +1,19 @@
-// VEIL-30 Shared Cryptographic Primitives (v2 Hardened Canonical Specification)
+// VEIL-30 Shared Cryptographic Primitives (v3 Hardened Canonical Specification)
 // Guaranteed 100% bit-for-bit aligned with:
-//   - circuits/DarkRFQSettle.circom (15,906 constraints, BAL_DEPTH=8, ASP_DEPTH=4, QUOTE_DEPTH=4)
+//   - circuits/DarkRFQSettle.circom (BAL_DEPTH=10, ASP_DEPTH=10, QUOTE_DEPTH=6)
 //   - contracts/clearinghouse (Soroban Protocol 30: CAP-75 Poseidon, CAP-87 ML-DSA-65, CAP-84 W...)
 
-export const BAL_TREE_DEPTH = 8;
-export const ASP_TREE_DEPTH = 4;
-export const QUOTE_TREE_DEPTH = 4;
+export const BAL_TREE_DEPTH = 10;
+export const ASP_TREE_DEPTH = 10;
+export const QUOTE_TREE_DEPTH = 6;
+export const POST_TRADE_NOTE_NONCE = 1n;
 export const PRICE_SCALE = 10_000_000n;
 export const BN254_FR_MODULUS =
   21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
-export const CTX_QUOTE = 'VEIL30:QUOTE:V1';
-export const CTX_CANCEL = 'VEIL30:CANCEL:V1';
-export const CTX_WITHDRAW = 'VEIL30:WITHDRAW:V1';
+export const CTX_QUOTE = 'VEIL30:QUOTE:V3';
+export const CTX_CANCEL = 'VEIL30:CANCEL:V3';
+export const CTX_WITHDRAW = 'VEIL30:WITHDRAW:V3';
 
 export function bigIntToBeBytes(val, byteLen = 32) {
   const n = BigInt(val);
@@ -65,54 +66,81 @@ export function createPoseidonOps(poseidon) {
     return BigInt(F.toObject(poseidon([BigInt(left), BigInt(right)])));
   }
 
-  function hash5(a, b, c, d, e) {
-    return BigInt(F.toObject(poseidon([BigInt(a), BigInt(b), BigInt(c), BigInt(d), BigInt(e)])));
+  function hash6(a, b, c, d, e, f) {
+    return BigInt(
+      F.toObject(poseidon([BigInt(a), BigInt(b), BigInt(c), BigInt(d), BigInt(e), BigInt(f)]))
+    );
   }
 
   function aspLeaf(deskId, pkHash) {
     return hash2(deskId, pkHash);
   }
 
-  function noteCommitment(deskId, quoteBal, baseBal, noteSalt) {
-    return hash2(hash2(deskId, quoteBal), hash2(baseBal, noteSalt));
+  // Hiding salt commitment: H2(noteSecret, noteNonce)
+  function saltCommitment(noteSecret, noteNonce) {
+    return hash2(noteSecret, noteNonce);
   }
 
-  // Note-bound nullifier: H2(H2(deskId, noteSalt), noteCommitment)
-  function noteNullifier(deskId, noteSalt, noteComm) {
-    return hash2(hash2(deskId, noteSalt), noteComm);
+  // Shielded note commitment: H2(H2(deskId, quoteBal), H2(baseBal, saltComm))
+  function noteCommitment(deskId, quoteBal, baseBal, saltComm) {
+    return hash2(hash2(deskId, quoteBal), hash2(baseBal, saltComm));
   }
 
-  // Deterministic post-trade salt: H2(oldNoteSalt, quoteSalt)
-  function deriveNextNoteSalt(oldNoteSalt, quoteSalt) {
-    return hash2(oldNoteSalt, quoteSalt);
+  // Unlinkable note-bound spending nullifier: H2(H2(deskId, noteSecret), noteComm)
+  function noteNullifier(deskId, noteSecret, noteComm) {
+    return hash2(hash2(deskId, noteSecret), noteComm);
   }
 
-  function quoteBodyCommitment(side, limitPrice, size, quoteSalt, epochId) {
-    return hash5(side, limitPrice, size, quoteSalt, epochId);
+  // Deterministic post-trade note secret: H2(oldNoteSecret, bodySalt)
+  function deriveNextNoteSecret(oldNoteSecret, bodySalt) {
+    return hash2(oldNoteSecret, bodySalt);
   }
 
-  function boundQuoteCommitment(deskId, quoteBodyComm) {
-    return hash2(deskId, quoteBodyComm);
+  // Post-trade salt commitment uses nonce = 1: H2(newNoteSecret, 1)
+  function deriveNextSaltComm(newNoteSecret) {
+    return saltCommitment(newNoteSecret, POST_TRADE_NOTE_NONCE);
   }
 
-  function quoteNullifier(boundQuoteComm, quoteSalt) {
-    return hash2(boundQuoteComm, quoteSalt);
+  // Quote body commitment: Poseidon(6)(side, limitPrice, size, bodySalt, cancelSecret, epochId)
+  function quoteBodyCommitment(side, limitPrice, size, bodySalt, cancelSecret, epochId) {
+    return hash6(side, limitPrice, size, bodySalt, cancelSecret, epochId);
   }
 
-  function fullBoundQuoteCommitment(deskId, side, limitPrice, size, quoteSalt, epochId) {
+  // Ownership- and epoch-bound quote commitment: H2(H2(deskId, epochId), quoteBodyComm)
+  function boundQuoteCommitment(deskId, epochId, quoteBodyComm) {
+    return hash2(hash2(deskId, epochId), quoteBodyComm);
+  }
+
+  // Quote nullifier: H2(boundQuoteComm, cancelSecret)
+  function quoteNullifier(boundQuoteComm, cancelSecret) {
+    return hash2(boundQuoteComm, cancelSecret);
+  }
+
+  function fullBoundQuoteCommitment(
+    deskId,
+    side,
+    limitPrice,
+    size,
+    bodySalt,
+    cancelSecret,
+    epochId
+  ) {
     return boundQuoteCommitment(
       deskId,
-      quoteBodyCommitment(side, limitPrice, size, quoteSalt, epochId)
+      epochId,
+      quoteBodyCommitment(side, limitPrice, size, bodySalt, cancelSecret, epochId)
     );
   }
 
   return {
     hash2,
-    hash5,
+    hash6,
     aspLeaf,
+    saltCommitment,
     noteCommitment,
     noteNullifier,
-    deriveNextNoteSalt,
+    deriveNextNoteSecret,
+    deriveNextSaltComm,
     quoteBodyCommitment,
     boundQuoteCommitment,
     quoteNullifier,
@@ -140,6 +168,14 @@ export class PoseidonMerkleTree {
     const idx = this.leaves.length;
     this.leaves.push(BigInt(leaf));
     return { index: idx, root: this.root() };
+  }
+
+  update(index, newLeaf) {
+    if (index < 0 || index >= this.leaves.length) {
+      throw new Error(`Leaf index ${index} out of range (len=${this.leaves.length})`);
+    }
+    this.leaves[index] = BigInt(newLeaf);
+    return { index, root: this.root() };
   }
 
   _buildLevels() {
@@ -201,7 +237,13 @@ export function encodeG2Bytes(pt) {
   );
 }
 
-export function buildCommitQuoteMessage(networkIdBytes, contractStrkey, epochId, deskId, quoteBodyComm) {
+export function buildCommitQuoteMessage(
+  networkIdBytes,
+  contractStrkey,
+  epochId,
+  deskId,
+  quoteBodyComm
+) {
   const enc = new TextEncoder();
   return concatBytes(
     networkIdBytes,
@@ -212,33 +254,49 @@ export function buildCommitQuoteMessage(networkIdBytes, contractStrkey, epochId,
   );
 }
 
-export function buildCancelQuoteMessage(networkIdBytes, contractStrkey, deskId, quoteNullifierVal) {
+export function buildCancelQuoteMessage(
+  networkIdBytes,
+  contractStrkey,
+  epochId,
+  deskId,
+  quoteBodyComm,
+  cancelSecret
+) {
   const enc = new TextEncoder();
   return concatBytes(
     networkIdBytes,
     enc.encode(contractStrkey),
+    bigIntToBeBytes(epochId, 8),
     bigIntToBeBytes(deskId, 8),
-    bigIntToBeBytes(quoteNullifierVal, 32)
+    bigIntToBeBytes(quoteBodyComm, 32),
+    bigIntToBeBytes(cancelSecret, 32)
   );
 }
 
 export function buildWithdrawMessage(
   networkIdBytes,
   contractStrkey,
-  toStrkey,
+  toAddressStrkey,
+  toMuxedId,
   deskId,
   quoteBal,
   baseBal,
-  noteSalt
+  noteSecret,
+  noteNonce
 ) {
   const enc = new TextEncoder();
+  const hasId = toMuxedId !== null && toMuxedId !== undefined ? 1 : 0;
+  const muxedIdVal = hasId ? BigInt(toMuxedId) : 0n;
   return concatBytes(
     networkIdBytes,
     enc.encode(contractStrkey),
-    enc.encode(toStrkey),
+    enc.encode(toAddressStrkey),
+    new Uint8Array([hasId]),
+    bigIntToBeBytes(muxedIdVal, 8),
     bigIntToBeBytes(deskId, 8),
     bigIntToBeBytes(quoteBal, 16),
     bigIntToBeBytes(baseBal, 16),
-    bigIntToBeBytes(noteSalt, 32)
+    bigIntToBeBytes(noteSecret, 32),
+    bigIntToBeBytes(noteNonce, 32)
   );
 }
