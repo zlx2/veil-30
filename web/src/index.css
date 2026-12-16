@@ -31,16 +31,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Restrained Swiss carbon surface — zero neon tint */
+/* Restrained Swiss carbon surface — crisp legible borders, zero neon tint */
 .veil-surface {
-  background-color: #111113;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+  background-color: #121215;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
 }
 
 .veil-well {
-  background-color: #0a0a0c;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: #0b0b0e;
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 /* Monochrome hairline slider — crisp platinum track & pure white thumb */
@@ -48,16 +48,16 @@
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 3px;
+  height: 4px;
   border-radius: 9999px;
   outline: none;
   cursor: pointer;
   background: linear-gradient(
     to right,
-    #e4e4e7 0%,
-    #e4e4e7 var(--slider-pct, 50%),
-    rgba(255, 255, 255, 0.12) var(--slider-pct, 50%),
-    rgba(255, 255, 255, 0.12) 100%
+    #f4f4f5 0%,
+    #f4f4f5 var(--slider-pct, 50%),
+    rgba(255, 255, 255, 0.18) var(--slider-pct, 50%),
+    rgba(255, 255, 255, 0.18) 100%
   );
   transition: opacity 140ms ease;
 }
