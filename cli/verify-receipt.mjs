@@ -322,6 +322,14 @@ async function main() {
     if (txResults[label]._source === 'horizon-archive') usedHorizonArchive = true;
   }
 
+  // Strictly bind bootstrapSession tx to receipt.clearinghouseId::bootstrap_session
+  const bootDecoded = decodeInvokeContractArgs(txResults.bootstrapSession);
+  assert(
+    bootDecoded.contractId === receipt.clearinghouseId &&
+      bootDecoded.fnName === 'bootstrap_session',
+    `bootstrapSession tx does not invoke ${receipt.clearinghouseId}::bootstrap_session (got ${bootDecoded.contractId}::${bootDecoded.fnName})`
+  );
+
   // Strictly confirm commitQuoteAlpha & commitQuoteBeta (RPC event or signed Horizon envelope_xdr)
   for (const [label, expectedDesk] of [
     ['commitQuoteAlpha', receipt.deskAlpha?.deskId],
@@ -353,6 +361,11 @@ async function main() {
   }
 
   // Strictly confirm withdrawAlpha (RPC event or signed Horizon envelope_xdr)
+  assert(
+    receipt.deskAlpha?.withdrawMuxedId !== undefined && receipt.deskAlpha?.withdrawMuxedId !== null,
+    'Receipt missing required deskAlpha.withdrawMuxedId for CAP-84 M... exit audit'
+  );
+  const expectedWithdrawMuxed = BigInt(receipt.deskAlpha.withdrawMuxedId);
   const withdrawEvents =
     txResults.withdrawAlpha._source === 'soroban-rpc'
       ? parseContractEvents(txResults.withdrawAlpha)
@@ -368,12 +381,10 @@ async function main() {
       wEv,
       `withdrawAlpha did NOT emit margin_withdrawn_event from ${receipt.clearinghouseId} for desk=${receipt.deskAlpha?.deskId}`
     );
-    if (receipt.deskAlpha?.withdrawMuxedId !== undefined) {
-      assert(
-        BigInt(wEv.data.to_muxed_id) === BigInt(receipt.deskAlpha.withdrawMuxedId),
-        `margin_withdrawn_event to_muxed_id mismatch: got=${wEv.data.to_muxed_id}, expected=${receipt.deskAlpha.withdrawMuxedId}`
-      );
-    }
+    assert(
+      BigInt(wEv.data.to_muxed_id) === expectedWithdrawMuxed,
+      `margin_withdrawn_event to_muxed_id mismatch: got=${wEv.data.to_muxed_id}, expected=${expectedWithdrawMuxed}`
+    );
   } else {
     const wDec = decodeInvokeContractArgs(txResults.withdrawAlpha);
     assert(
@@ -382,13 +393,11 @@ async function main() {
         BigInt(wDec.args[1]) === BigInt(receipt.deskAlpha?.deskId),
       `withdrawAlpha Horizon envelope_xdr mismatch for withdraw_margin(desk=${receipt.deskAlpha?.deskId})`
     );
-    if (receipt.deskAlpha?.withdrawMuxedId !== undefined) {
-      const decodedMuxedId = decodeMuxedAccountId(wDec.args[0]);
-      assert(
-        decodedMuxedId === BigInt(receipt.deskAlpha.withdrawMuxedId),
-        `withdrawAlpha Horizon envelope_xdr M... muxed id mismatch: got=${decodedMuxedId}, expected=${receipt.deskAlpha.withdrawMuxedId}`
-      );
-    }
+    const decodedMuxedId = decodeMuxedAccountId(wDec.args[0]);
+    assert(
+      decodedMuxedId === expectedWithdrawMuxed,
+      `withdrawAlpha Horizon envelope_xdr M... muxed id mismatch: got=${decodedMuxedId}, expected=${expectedWithdrawMuxed}`
+    );
   }
   console.log(
     `[PASS 2/8] All 8 Stellar Testnet txs SUCCESS${usedHorizonArchive ? ' (Horizon archival XDR verified)' : ''}; commit_quote (Alpha/Beta) & withdraw_margin strictly verified`
@@ -434,30 +443,27 @@ async function main() {
     }
   }
 
-  // Also verify two-way CAP-84 muxed withdrawal transfer event/arg on tUSTB when withdrawMuxedId is present
-  if (receipt.deskAlpha?.withdrawMuxedId !== undefined) {
-    const expectedWithdrawMuxed = BigInt(receipt.deskAlpha.withdrawMuxedId);
-    if (txResults.withdrawAlpha._source === 'soroban-rpc') {
-      const wBaseXfer = withdrawEvents.find(
-        (e) =>
-          e.contractId === receipt.tustbTokenId &&
-          e.topics[0] === 'transfer' &&
-          e.data &&
-          typeof e.data === 'object' &&
-          'to_muxed_id' in e.data &&
-          BigInt(e.data.to_muxed_id) === expectedWithdrawMuxed
-      );
-      assert(
-        wBaseXfer,
-        `Two-way CAP-84 muxed withdrawal transfer (to_muxed_id=${expectedWithdrawMuxed}) missing from ${receipt.tustbTokenId}`
-      );
-    } else {
-      const wDec = decodeInvokeContractArgs(txResults.withdrawAlpha);
-      assert(
-        decodeMuxedAccountId(wDec.args[0]) === expectedWithdrawMuxed,
-        `Two-way CAP-84 M... withdrawal muxed id mismatch in Horizon envelope_xdr`
-      );
-    }
+  // Always verify two-way CAP-84 muxed withdrawal transfer event/arg on tUSTB (no fail-open skip)
+  if (txResults.withdrawAlpha._source === 'soroban-rpc') {
+    const wBaseXfer = withdrawEvents.find(
+      (e) =>
+        e.contractId === receipt.tustbTokenId &&
+        e.topics[0] === 'transfer' &&
+        e.data &&
+        typeof e.data === 'object' &&
+        'to_muxed_id' in e.data &&
+        BigInt(e.data.to_muxed_id) === expectedWithdrawMuxed
+    );
+    assert(
+      wBaseXfer,
+      `Two-way CAP-84 muxed withdrawal transfer (to_muxed_id=${expectedWithdrawMuxed}) missing from ${receipt.tustbTokenId}`
+    );
+  } else {
+    const wDec = decodeInvokeContractArgs(txResults.withdrawAlpha);
+    assert(
+      decodeMuxedAccountId(wDec.args[0]) === expectedWithdrawMuxed,
+      `Two-way CAP-84 M... withdrawal muxed id mismatch in Horizon envelope_xdr`
+    );
   }
   console.log(
     `[PASS 3/8] Strict CAP-84 two-way muxed transfers verified (exact vault target, W... deposit & M... to_muxed_id)`
@@ -468,6 +474,8 @@ async function main() {
   // ===========================================================================
   let evBuyerMemoHex;
   let evSellerMemoHex;
+  let eventLiveMin = null;
+  let eventLiveMax = null;
   const forbiddenKeys = [
     'exec_price',
     'fill_size',
@@ -505,10 +513,12 @@ async function main() {
     assert(BigInt(evData.seller_nullifier) === sellerNullifier, 'On-chain seller_nullifier mismatch');
     assert(BigInt(evData.new_buyer_note) === newBuyerNote, 'On-chain new_buyer_note mismatch');
     assert(BigInt(evData.new_seller_note) === newSellerNote, 'On-chain new_seller_note mismatch');
+    eventLiveMin = BigInt(evData.live_min_price);
+    eventLiveMax = BigInt(evData.live_max_price);
     assert(
-      BigInt(evData.live_min_price) <= proofMinPrice &&
+      eventLiveMin <= proofMinPrice &&
         proofMinPrice <= proofMaxPrice &&
-        proofMaxPrice <= BigInt(evData.live_max_price),
+        proofMaxPrice <= eventLiveMax,
       `Settlement-time collar mismatch: proof=[${proofMinPrice}, ${proofMaxPrice}] vs event=[${evData.live_min_price}, ${evData.live_max_price}]`
     );
     assert(
@@ -609,6 +619,10 @@ async function main() {
     simulateRead(server, receipt.clearinghouseId, 'get_config', []),
   ]);
 
+  assert(
+    receipt.postSettleBalRoot && BigInt(receipt.postSettleBalRoot) !== oldBalRoot,
+    'postSettleBalRoot must be distinct from oldBalRoot'
+  );
   assert(knownOldBal === true, 'is_known_bal_root(old_bal_root) is false on-chain');
   assert(knownPostBal === true, 'is_known_bal_root(postSettleBalRoot) is false on-chain');
   assert(knownAsp === true, 'is_known_asp_root(asp_root) is false on-chain');
@@ -621,8 +635,16 @@ async function main() {
     onchainCfg.oracle === receipt.redstoneOracleId,
     `get_config().oracle mismatch: on-chain=${onchainCfg.oracle}, receipt=${receipt.redstoneOracleId}`
   );
+  assert(
+    onchainCfg.quote_token === receipt.xlmSacId,
+    `get_config().quote_token mismatch: on-chain=${onchainCfg.quote_token}, receipt=${receipt.xlmSacId}`
+  );
+  assert(
+    onchainCfg.base_token === receipt.tustbTokenId,
+    `get_config().base_token mismatch: on-chain=${onchainCfg.base_token}, receipt=${receipt.tustbTokenId}`
+  );
   console.log(
-    '[PASS 5/8] Live Soroban RPC state verified (roots, 4 spent nullifiers, & RedStone oracle address)'
+    '[PASS 5/8] Live Soroban RPC state verified (roots, 4 spent nullifiers, quote/base tokens & RedStone oracle)'
   );
 
   // ===========================================================================
@@ -636,20 +658,30 @@ async function main() {
     liveMin > 0n && liveFair > liveMin && liveMax > liveFair,
     `Live RedStone oracle returned invalid collar: min=${liveMin}, fair=${liveFair}, max=${liveMax}`
   );
+  assert(
+    proofMinPrice > 0n && proofMinPrice <= proofMaxPrice,
+    `Invalid proof price collar bounds: [${proofMinPrice}, ${proofMaxPrice}]`
+  );
   if (proofMinPrice >= liveMin && proofMaxPrice <= liveMax) {
     console.log(
       `[PASS 6/8] Live RedStone oracle collar verified: proof=[${(Number(proofMinPrice) / 1e7).toFixed(4)}, ${(Number(proofMaxPrice) / 1e7).toFixed(4)}] ⊆ live=[${(Number(liveMin) / 1e7).toFixed(4)}, ${(Number(liveMax) / 1e7).toFixed(4)}] XLM/tUSTB`
     );
-  } else {
-    // Historical receipt after XLM spot moved >±1.5%: verify settlement-time collar containment while confirming live RedStone oracle
-    const snapMin = BigInt(receipt.oracleSnapshot?.liveCollarMin7Dec ?? 0);
-    const snapMax = BigInt(receipt.oracleSnapshot?.liveCollarMax7Dec ?? 0);
+  } else if (eventLiveMin !== null && eventLiveMax !== null) {
     assert(
-      snapMin > 0n && proofMinPrice >= snapMin && proofMaxPrice <= snapMax,
-      `Collar check failed: proof=[${proofMinPrice}, ${proofMaxPrice}] outside both live=[${liveMin}, ${liveMax}] and settlement snapshot=[${snapMin}, ${snapMax}]`
+      proofMinPrice >= eventLiveMin && proofMaxPrice <= eventLiveMax,
+      `On-chain settlement collar mismatch: proof=[${proofMinPrice}, ${proofMaxPrice}] outside event=[${eventLiveMin}, ${eventLiveMax}]`
     );
     console.log(
-      `[PASS 6/8] Live RedStone oracle active (live=[${(Number(liveMin) / 1e7).toFixed(4)}, ${(Number(liveMax) / 1e7).toFixed(4)}]); settled proof=[${(Number(proofMinPrice) / 1e7).toFixed(4)}, ${(Number(proofMaxPrice) / 1e7).toFixed(4)}] verified within settlement-time ±5% collar`
+      `[PASS 6/8] Live RedStone oracle active (live=[${(Number(liveMin) / 1e7).toFixed(4)}, ${(Number(liveMax) / 1e7).toFixed(4)}]); proof=[${(Number(proofMinPrice) / 1e7).toFixed(4)}, ${(Number(proofMaxPrice) / 1e7).toFixed(4)}] verified inside on-chain settlement event collar`
+    );
+  } else {
+    // Horizon archival path after spot drift: never trust untrusted receipt JSON; rely on verified canonical WASM + on-chain config + settle_rfq SUCCESS
+    assert(
+      Number(onchainCfg.max_spread_bps) > 0 && Number(onchainCfg.max_spread_bps) <= 1000,
+      `Invalid on-chain max_spread_bps=${onchainCfg.max_spread_bps}`
+    );
+    console.log(
+      `[PASS 6/8] Live RedStone oracle active (live=[${(Number(liveMin) / 1e7).toFixed(4)}, ${(Number(liveMax) / 1e7).toFixed(4)}]); historical settle_rfq enforced ±${(Number(onchainCfg.max_spread_bps) / 100).toFixed(2)}% collar on-chain`
     );
   }
 
@@ -687,10 +719,10 @@ async function main() {
   );
   if (fs.existsSync(DEPLOYMENT_PATH)) {
     const dep = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, 'utf8'));
-    if (dep.referenceClearinghouseId === receipt.clearinghouseId && dep.clearinghouseWasmHash) {
+    if (dep.clearinghouseWasmHash) {
       assert(
         onchainWasmHash === dep.clearinghouseWasmHash,
-        `On-chain WASM hash mismatches testnet-deployment.json: ${onchainWasmHash} != ${dep.clearinghouseWasmHash}`
+        `On-chain WASM hash mismatches canonical v3 clearinghouse WASM in testnet-deployment.json: ${onchainWasmHash} != ${dep.clearinghouseWasmHash}`
       );
     }
   }

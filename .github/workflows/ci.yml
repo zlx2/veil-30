@@ -40,8 +40,10 @@ jobs:
         run: cargo test --workspace
       - name: Install stellar-cli v30.0.1
         run: |
-          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin stellar
-          stellar --version
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C "$HOME/.local/bin" stellar
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/stellar" --version
       - name: Compile release Soroban Protocol 30 wasm32v1-none artifacts
         run: |
           stellar contract build --package veil30-clearinghouse

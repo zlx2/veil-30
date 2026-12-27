@@ -647,14 +647,14 @@ async function main() {
     new_seller_note: newSellerNote,
   };
 
-  // Real AES-256-GCM encrypted settlement recovery memos (<= 96 bytes each)
-  const buyerMemoBuf = encryptSettlementMemo(alphaNewSecret.toString(16), {
+  // Real AES-256-GCM encrypted settlement recovery memos keyed by old_note_secret (never disclosed on-chain, even after withdraw_margin)
+  const buyerMemoBuf = encryptSettlementMemo(`VEIL30:MEMO:V3:${alphaOldSecret.toString(16)}`, {
     f: fillSize.toString(),
     p: execPrice.toString(),
     q: buyerNewQuote.toString(),
     b: buyerNewBase.toString(),
   });
-  const sellerMemoBuf = encryptSettlementMemo(betaNewSecret.toString(16), {
+  const sellerMemoBuf = encryptSettlementMemo(`VEIL30:MEMO:V3:${betaOldSecret.toString(16)}`, {
     f: fillSize.toString(),
     p: execPrice.toString(),
     q: sellerNewQuote.toString(),

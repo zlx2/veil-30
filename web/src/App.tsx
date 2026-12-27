@@ -818,14 +818,15 @@ export default function App() {
       new_seller_note: newSellerNote,
     };
 
+    // Derive AES-256-GCM memo keys from old_note_secret (never disclosed on-chain, even after withdraw_margin)
     const [buyerMemo, sellerMemo] = await Promise.all([
-      encryptSettlementMemo(alphaNewSecret.toString(16), {
+      encryptSettlementMemo(`VEIL30:MEMO:V3:${cur.alphaOldSecret.toString(16)}`, {
         f: q.fillSize.toString(),
         p: q.execPrice.toString(),
         q: buyerNewQuote.toString(),
         b: buyerNewBase.toString(),
       }),
-      encryptSettlementMemo(betaNewSecret.toString(16), {
+      encryptSettlementMemo(`VEIL30:MEMO:V3:${cur.betaOldSecret.toString(16)}`, {
         f: q.fillSize.toString(),
         p: q.execPrice.toString(),
         q: sellerNewQuote.toString(),

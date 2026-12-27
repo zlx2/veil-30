@@ -3,7 +3,7 @@
 [![CI](https://github.com/zlx2/veil-30/actions/workflows/ci.yml/badge.svg)](https://github.com/zlx2/veil-30/actions/workflows/ci.yml)
 [![Deploy Pages](https://github.com/zlx2/veil-30/actions/workflows/deploy-pages.yml/badge.svg)](https://zlx2.github.io/veil-30/)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Zero--Wallet_Terminal-10b981?style=flat)](https://zlx2.github.io/veil-30/)
-[![Stellar Protocol 30](https://img.shields.io/badge/Stellar-Protocol_30_(CAP--75%2F84%2F87)-38bdf8?style=flat)](https://stellar.expert/explorer/testnet/contract/CA2CBWD3RESUOLGLQCLG2DETLFTJ3UGQXLSQYNMD7SSF7KGRD5RKMEQ4)
+[![Stellar Protocol 30](https://img.shields.io/badge/Stellar-Protocol_30_(CAP--75%2F84%2F87)-38bdf8?style=flat)](https://stellar.expert/explorer/testnet/contract/CBVZXO5IS3R7BRBGROK2OE6V2WJ6QZUSF5Z6YENEP5AS7DNC4ORKUWDP)
 [![License: MIT](https://img.shields.io/badge/License-MIT-slate.svg)](./LICENSE)
 
 > **Live Zero-Wallet Demo**: **[https://zlx2.github.io/veil-30/](https://zlx2.github.io/veil-30/)** · **Built for Stellar Hacks: Full Orbit 2026 ("The '26 Year in Review")**
@@ -53,7 +53,7 @@ Open the local URL (default `http://localhost:5173`):
    - +10% Oracle Collar Breach -> `Error(Contract, #28)`
    - 1-bit flipped **real registered** `commitQuoteAlpha` ML-DSA-65 signature -> `Error(Crypto, InvalidInput)`
    - Historical quote & balance nullifier replay -> `Error(Contract, #21)`
-2. **Full Live Testnet Cycle (`Run Live Settlement` or `Step-by-Step`)**: Auto-funds fresh ephemeral Testnet accounts via Friendbot, deploys an isolated v3 `Veil30Clearinghouse` atomically via `__constructor`, deposits `100 XLM` + `10 tUSTB` via `CAP-84 W…` with hiding `salt_comm`, seals `CAP-87 ML-DSA-65` quotes, proves the 22,145-constraint **BN254 Groth16** circuit in browser WASM (~1.1s), emits AES-256-GCM encrypted recovery memos in `settle_rfq`, and withdraws directly to a `CAP-84 M…` muxed account. *(Note: 7 sequential Testnet L1 ledger closes take ~45–55s total.)*
+2. **Full Live Testnet Cycle (`Run Live Settlement` or `Step-by-Step`)**: Auto-funds fresh ephemeral Testnet accounts via Friendbot, deploys an isolated v3 `Veil30Clearinghouse` atomically via `__constructor`, deposits `100 XLM` + `10 tUSTB` via `CAP-84 W…` with hiding `salt_comm`, seals `CAP-87 ML-DSA-65` quotes, proves the 22,145-constraint **BN254 Groth16** circuit in browser WASM (~1.1s), emits AES-256-GCM encrypted recovery memos in `settle_rfq`, and withdraws directly to a `CAP-84 M…` muxed account. *(Note: 8 sequential Testnet L1 ledger closes take ~45–55s total.)*
 
 ### 2. Independent 8-Check Byte-for-Byte Cryptographic & On-Chain Verifier CLI
 Verify our live v3 Reference Testnet settlement (or any receipt JSON exported from **Benchmarks & Audit**):
@@ -66,7 +66,7 @@ Verified output against live Stellar Testnet:
 [PASS 2/8] All 8 Stellar Testnet txs SUCCESS; commit_quote (Alpha/Beta) & withdraw_margin strictly verified
 [PASS 3/8] Strict CAP-84 two-way muxed transfers verified (exact vault target, W... deposit & M... to_muxed_id)
 [PASS 4/8] Strict settle_rfq matches all 12/12 Groth16 signals, encrypted memos (90B/90B), ZERO plaintext leaks
-[PASS 5/8] Live Soroban RPC state verified (roots, 4 spent nullifiers, & RedStone oracle address)
+[PASS 5/8] Live Soroban RPC state verified (roots, 4 spent nullifiers, quote/base tokens & RedStone oracle)
 [PASS 6/8] Live RedStone oracle collar verified: proof=[8.3915, 9.0002] ⊆ live=[8.2610, 9.1306] XLM/tUSTB
 [PASS 7/8] 100% byte-for-byte VK (alpha, beta, gamma, delta + 13 IC = 1,280B) & WASM hash (74e9f4bb7709...) verified
 [PASS 8/8] True deposit -> settle unlinkability verified (XDR salt_comm cannot derive nullifiers; zero DepositSaltUsed keys)
@@ -79,22 +79,22 @@ VERDICT: ALL 8/8 CRYPTOGRAPHIC & ON-CHAIN AUDIT CHECKS PASSED (100%)
 
 Compiled with `soroban-sdk = "30.0.0"` (`hazmat-crypto`), `stellar-cli 30.0.1`, `wasm32v1-none`, zero `clippy -D warnings` issues:
 
-- **Reference `Veil30Clearinghouse` v3**: [`CA2CBWD3RESUOLGLQCLG2DETLFTJ3UGQXLSQYNMD7SSF7KGRD5RKMEQ4`](https://stellar.expert/explorer/testnet/contract/CA2CBWD3RESUOLGLQCLG2DETLFTJ3UGQXLSQYNMD7SSF7KGRD5RKMEQ4)
+- **Reference `Veil30Clearinghouse` v3**: [`CBVZXO5IS3R7BRBGROK2OE6V2WJ6QZUSF5Z6YENEP5AS7DNC4ORKUWDP`](https://stellar.expert/explorer/testnet/contract/CBVZXO5IS3R7BRBGROK2OE6V2WJ6QZUSF5Z6YENEP5AS7DNC4ORKUWDP)
   - Optimized WASM Hash: `74e9f4bb7709f1e015da12d99fbe5a203fce26cb8bd6334182d1f07e8cf8c883` (`48,113 bytes`)
-- **Demo Tokenized U.S. Treasury Bill (`tUSTB` v3, full SEP-41 incl. `burn_from` + `extend_ttl`)**: [`CD2EOJF5VPLJVSOKJV77SXMVP43UGEQQ6UF7XWKBJD2DFXKL2CO72KWQ`](https://stellar.expert/explorer/testnet/contract/CD2EOJF5VPLJVSOKJV77SXMVP43UGEQQ6UF7XWKBJD2DFXKL2CO72KWQ)
+- **Demo Tokenized U.S. Treasury Bill (`tUSTB` v3, full SEP-41 incl. `burn_from` + `extend_ttl`)**: [`CCQGV6HJ6NITNLJUFWVLKVX2DPTQ2DW3QTH6CR6OLSWWC4DNOWYQKXEA`](https://stellar.expert/explorer/testnet/contract/CCQGV6HJ6NITNLJUFWVLKVX2DPTQ2DW3QTH6CR6OLSWWC4DNOWYQKXEA)
   - Optimized WASM Hash: `ea9b11ed03a42a74e3780ce05de7a9cb34a6c5a9a0b4a7eb5c448d7fa8fc52f2` (`7,169 bytes`)
 - **Native Testnet XLM SAC**: `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
 - **Live RedStone Testnet Oracle**: `CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`
 
 | Step | Action | Testnet Transaction | Live Testnet CPU |
 | :--- | :--- | :--- | :---: |
-| 1 | Atomic `__constructor` Deploy (v3 VK + RedStone + Instance Trees) | [`324df6dc…8dd13c`](https://stellar.expert/explorer/testnet/tx/324df6dcd0aec8583d33035e3fccd00e7efa1da7809b64cd3d48268f588dd13c) | Verified |
-| 2 | `bootstrap_session` (Depth-10 ASP + Epoch #1 Quote Tree) | [`d8bcc2c2…793fc05`](https://stellar.expert/explorer/testnet/tx/d8bcc2c2e609fe662175d217882757005d2683600ab66a5dd2f5a076e793fc05) | Verified |
-| 3 | `deposit_margin` Alpha (`W…` 100 XLM + `salt_comm`) & Beta (`W…` 10 tUSTB) | [`35ab5cbb…51cc4fa`](https://stellar.expert/explorer/testnet/tx/35ab5cbbdadb2c893541793f07a1752aab1ebce66a8fd1089c1409b9a51cc4fa) / [`89e6e146…5aba5ae`](https://stellar.expert/explorer/testnet/tx/89e6e146445daaae37199179ac339c1f78c1ce49a71d3245e887e9af85aba5ae) | 19.37M (19.4%) |
-| 4 | `commit_quote` Alpha & Beta (`VEIL30:QUOTE:V3` + Poseidon6) | [`5b5ce021…1495937`](https://stellar.expert/explorer/testnet/tx/5b5ce0211ebfd5489212089cd489f7a115c4d58a83ceeac4bd23439d71495937) / [`89b35c55…7c7eea4`](https://stellar.expert/explorer/testnet/tx/89b35c55a1caf47b7e9603378b4171895c5a090f12323aa2e9df45abb7c7eea4) | 16.77M (16.8%) |
-| 5 | **`settle_rfq` (22,145-Constraint Groth16 + AES-GCM Memos + RedStone)** | [`29cd2894…b5a8efa`](https://stellar.expert/explorer/testnet/tx/29cd2894e8fb70ca8028066da9a7a45850fb68580f763ca164a4bbc4bb5a8efa) | **60.49M (60.5%)** |
-| 6 | **`withdraw_margin` (ML-DSA-65 + Depth-10 Path -> CAP-84 `M…` Exit)** | [`cbb5aae6…2cdfa7a`](https://stellar.expert/explorer/testnet/tx/cbb5aae6eca5e6c7cfd439b313739fa80ba247fafa8e485611477fa942cdfa7a) | **24.20M (24.2%)** |
-| 7 | `cancel_quote` (Ownership-Bound `VEIL30:CANCEL:V3`) + `extend_ttl` | [`8cf14a6d…433ced0`](https://stellar.expert/explorer/testnet/tx/8cf14a6df549ce27dc0d6594bdced074437ac8d83f78353d4197c97b4433ced0) / [`6199df94…3711b98`](https://stellar.expert/explorer/testnet/tx/6199df94b818780e75f66a02004115484988fbc4b0febd6663a8644c53711b98) | **9.40M (9.4%)** |
+| 1 | Atomic `__constructor` Deploy (v3 VK + RedStone + Instance Trees) | [`33ef5c65…4194ac9`](https://stellar.expert/explorer/testnet/tx/33ef5c65b8ba858c49e2685541c5f774a27e5cc8e0cfe5c0add2173324194ac9) | Verified |
+| 2 | `bootstrap_session` (Depth-10 ASP + Epoch #1 Quote Tree) | [`d3b552f2…2fc704e`](https://stellar.expert/explorer/testnet/tx/d3b552f2c4882f4d7ecf5618e0509423bb84d403427220a2a85928ed92fc704e) | Verified |
+| 3 | `deposit_margin` Alpha (`W…` 100 XLM + `salt_comm`) & Beta (`W…` 10 tUSTB) | [`82ccb7d5…cf99f46`](https://stellar.expert/explorer/testnet/tx/82ccb7d5450dedc8c034c4beef62724df59804d997e4580201684cc9fcf99f46) / [`06880da4…76e9db8`](https://stellar.expert/explorer/testnet/tx/06880da4bf20f71ec1c6e9e97dc4ee705de010e7c95831c852d67588976e9db8) | 19.37M (19.4%) |
+| 4 | `commit_quote` Alpha & Beta (`VEIL30:QUOTE:V3` + Poseidon6) | [`9dea8f11…5ddd347`](https://stellar.expert/explorer/testnet/tx/9dea8f11028c530baf386511383f8181091dd3c97c34eac0d45a294a35ddd347) / [`edda419f…cb162b8`](https://stellar.expert/explorer/testnet/tx/edda419f44ce19df8d21de828c4bd9b73eec77e59640a39f7c461f3b9cb162b8) | 16.77M (16.8%) |
+| 5 | **`settle_rfq` (22,145-Constraint Groth16 + AES-GCM Memos + RedStone)** | [`330aa1cd…c57343a`](https://stellar.expert/explorer/testnet/tx/330aa1cd0d5ac32cc2e2d1513ae34e975d74e4ea95b15fce3cf13c6edc57343a) | **60.49M (60.5%)** |
+| 6 | **`withdraw_margin` (ML-DSA-65 + Depth-10 Path -> CAP-84 `M…` Exit)** | [`835b0231…12fd86c`](https://stellar.expert/explorer/testnet/tx/835b02314f2a93b43e86528116c6ba68b93551fbbe265f4e05f06aa8112fd86c) | **24.20M (24.2%)** |
+| 7 | `cancel_quote` (Ownership-Bound `VEIL30:CANCEL:V3`) + `extend_ttl` | [`f0c90d14…323ace8b`](https://stellar.expert/explorer/testnet/tx/f0c90d14297f0ff7065fea067c9fd137cd7f58954c6342989f30160e323ace8b) / [`66d01ffe…43d83e4`](https://stellar.expert/explorer/testnet/tx/66d01ffe8b2f90114d5d0c8f2ea6036dac8aaca1477621e131ce0a12843d83e4) | **9.40M (9.4%)** |
 
 ---
 
@@ -116,7 +116,7 @@ npm run test:circuit
 # 2. Run all 26 Rust Soroban contract tests (golden Groth16, ML-DSA-65, cross-desk cancel, revoke_desk, non-mocked auth, burn_from)
 cargo test --workspace -- --nocapture
 
-# 3. Verify zero lint warnings & compile release Protocol 30 wasm32v1-none binaries (requires stellar-cli >= 30.0.0)
+# 3. Verify zero lint warnings & compile release Protocol 30 wasm32v1-none binaries (requires stellar-cli >= 30.0.1)
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 stellar contract build --package veil30-clearinghouse
