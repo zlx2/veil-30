@@ -38,5 +38,11 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Run all 26 Soroban contract & golden Groth16/ML-DSA-65/adversarial tests
         run: cargo test --workspace
+      - name: Install stellar-cli v30.0.1
+        run: |
+          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin stellar
+          stellar --version
       - name: Compile release Soroban Protocol 30 wasm32v1-none artifacts
-        run: cargo build --release --target wasm32v1-none -p veil30-clearinghouse -p veil30-tustb-token
+        run: |
+          stellar contract build --package veil30-clearinghouse
+          stellar contract build --package veil30-tustb-token

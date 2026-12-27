@@ -116,10 +116,11 @@ npm run test:circuit
 # 2. Run all 26 Rust Soroban contract tests (golden Groth16, ML-DSA-65, cross-desk cancel, revoke_desk, non-mocked auth, burn_from)
 cargo test --workspace -- --nocapture
 
-# 3. Verify zero lint warnings & compile release wasm32v1-none binaries
+# 3. Verify zero lint warnings & compile release Protocol 30 wasm32v1-none binaries (requires stellar-cli >= 30.0.0)
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
-cargo build --release --target wasm32v1-none -p veil30-clearinghouse -p veil30-tustb-token
+stellar contract build --package veil30-clearinghouse
+stellar contract build --package veil30-tustb-token
 
 # 4. Independently verify live Testnet receipt (8/8 checks incl. full 1,280B VK + WASM hash + unlinkability)
 npm run verify -- scripts/reference-receipt.json
