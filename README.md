@@ -3,7 +3,7 @@
 [![CI](https://github.com/zlx2/veil-30/actions/workflows/ci.yml/badge.svg)](https://github.com/zlx2/veil-30/actions/workflows/ci.yml)
 [![Deploy Pages](https://github.com/zlx2/veil-30/actions/workflows/deploy-pages.yml/badge.svg)](https://zlx2.github.io/veil-30/)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Zero--Wallet_Terminal-10b981?style=flat)](https://zlx2.github.io/veil-30/)
-[![Stellar Protocol 30](https://img.shields.io/badge/Stellar-Protocol_30_(CAP--75%2F84%2F87)-38bdf8?style=flat)](https://stellar.expert/explorer/testnet/contract/CBGH7UVKFTD4WFZNBCW62Q523SYICOW2LAH5HQ4QJ3GMY7THSMKEEVR7)
+[![Stellar Protocol 30](https://img.shields.io/badge/Stellar-Protocol_30_(CAP--75%2F84%2F87)-38bdf8?style=flat)](https://stellar.expert/explorer/testnet/contract/CA2CBWD3RESUOLGLQCLG2DETLFTJ3UGQXLSQYNMD7SSF7KGRD5RKMEQ4)
 [![License: MIT](https://img.shields.io/badge/License-MIT-slate.svg)](./LICENSE)
 
 > **Live Zero-Wallet Demo**: **[https://zlx2.github.io/veil-30/](https://zlx2.github.io/veil-30/)** · **Built for Stellar Hacks: Full Orbit 2026 ("The '26 Year in Review")**
@@ -63,11 +63,11 @@ npm run verify -- scripts/reference-receipt.json
 Verified output against live Stellar Testnet:
 ```text
 [PASS 1/8] Offline BN254 Groth16 pairing verified mathematically (all 12/12 public signals valid in Fr)
-[PASS 2/8] All 8 Stellar Testnet txs SUCCESS; quote_committed_event (Alpha/Beta) & margin_withdrawn_event strictly verified
-[PASS 3/8] Strict CAP-84 two-way muxed transfers verified (exact token emitters, vault target & to_muxed_id)
-[PASS 4/8] Strict rfq_settled_event matches all 12/12 Groth16 signals, encrypted memos (90B/90B), ZERO plaintext leaks
+[PASS 2/8] All 8 Stellar Testnet txs SUCCESS; commit_quote (Alpha/Beta) & withdraw_margin strictly verified
+[PASS 3/8] Strict CAP-84 two-way muxed transfers verified (exact vault target, W... deposit & M... to_muxed_id)
+[PASS 4/8] Strict settle_rfq matches all 12/12 Groth16 signals, encrypted memos (90B/90B), ZERO plaintext leaks
 [PASS 5/8] Live Soroban RPC state verified (roots, 4 spent nullifiers, & RedStone oracle address)
-[PASS 6/8] Live RedStone oracle collar verified: proof=[8.3997, 9.0090] ⊆ live=[8.2691, 9.1396] XLM/tUSTB
+[PASS 6/8] Live RedStone oracle collar verified: proof=[8.3915, 9.0002] ⊆ live=[8.2610, 9.1306] XLM/tUSTB
 [PASS 7/8] 100% byte-for-byte VK (alpha, beta, gamma, delta + 13 IC = 1,280B) & WASM hash (74e9f4bb7709...) verified
 [PASS 8/8] True deposit -> settle unlinkability verified (XDR salt_comm cannot derive nullifiers; zero DepositSaltUsed keys)
 VERDICT: ALL 8/8 CRYPTOGRAPHIC & ON-CHAIN AUDIT CHECKS PASSED (100%)
@@ -79,22 +79,22 @@ VERDICT: ALL 8/8 CRYPTOGRAPHIC & ON-CHAIN AUDIT CHECKS PASSED (100%)
 
 Compiled with `soroban-sdk = "30.0.0"` (`hazmat-crypto`), `stellar-cli 30.0.1`, `wasm32v1-none`, zero `clippy -D warnings` issues:
 
-- **Reference `Veil30Clearinghouse` v3**: [`CBGH7UVKFTD4WFZNBCW62Q523SYICOW2LAH5HQ4QJ3GMY7THSMKEEVR7`](https://stellar.expert/explorer/testnet/contract/CBGH7UVKFTD4WFZNBCW62Q523SYICOW2LAH5HQ4QJ3GMY7THSMKEEVR7)
+- **Reference `Veil30Clearinghouse` v3**: [`CA2CBWD3RESUOLGLQCLG2DETLFTJ3UGQXLSQYNMD7SSF7KGRD5RKMEQ4`](https://stellar.expert/explorer/testnet/contract/CA2CBWD3RESUOLGLQCLG2DETLFTJ3UGQXLSQYNMD7SSF7KGRD5RKMEQ4)
   - Optimized WASM Hash: `74e9f4bb7709f1e015da12d99fbe5a203fce26cb8bd6334182d1f07e8cf8c883` (`48,113 bytes`)
-- **Demo Tokenized U.S. Treasury Bill (`tUSTB` v3, full SEP-41 incl. `burn_from` + `extend_ttl`)**: [`CAZYT6IKWKSO3C2QGFNFYVIXKTMAYMHVEHFAXIIHJANKIMGWTKPXYEZU`](https://stellar.expert/explorer/testnet/contract/CAZYT6IKWKSO3C2QGFNFYVIXKTMAYMHVEHFAXIIHJANKIMGWTKPXYEZU)
+- **Demo Tokenized U.S. Treasury Bill (`tUSTB` v3, full SEP-41 incl. `burn_from` + `extend_ttl`)**: [`CD2EOJF5VPLJVSOKJV77SXMVP43UGEQQ6UF7XWKBJD2DFXKL2CO72KWQ`](https://stellar.expert/explorer/testnet/contract/CD2EOJF5VPLJVSOKJV77SXMVP43UGEQQ6UF7XWKBJD2DFXKL2CO72KWQ)
   - Optimized WASM Hash: `ea9b11ed03a42a74e3780ce05de7a9cb34a6c5a9a0b4a7eb5c448d7fa8fc52f2` (`7,169 bytes`)
 - **Native Testnet XLM SAC**: `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
 - **Live RedStone Testnet Oracle**: `CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`
 
 | Step | Action | Testnet Transaction | Live Testnet CPU |
 | :--- | :--- | :--- | :---: |
-| 1 | Atomic `__constructor` Deploy (v3 VK + RedStone + Instance Trees) | [`ed59b6f6…737ab0`](https://stellar.expert/explorer/testnet/tx/ed59b6f6aba91d71542f2da04e02f8e54d1f810273f5bcc1b2d266ee67737ab0) | Verified |
-| 2 | `bootstrap_session` (Depth-10 ASP + Epoch #1 Quote Tree) | [`8ae461b3…2ade7b`](https://stellar.expert/explorer/testnet/tx/8ae461b3c486f62096ad20235fb34324ce1b3c380780fb439fa6e8a91b2ade7b) | Verified |
-| 3 | `deposit_margin` Alpha (`W…` 100 XLM + `salt_comm`) & Beta (`W…` 10 tUSTB) | [`8be1f9e3…ad9e4d`](https://stellar.expert/explorer/testnet/tx/8be1f9e3bc5cc06319089797741b612967bbed7ca3a7af19f5c84a48cdad9e4d) / [`d38ac2d2…f09dc4`](https://stellar.expert/explorer/testnet/tx/d38ac2d2da152ac4bc9835ca986a7f3020e8cff3813b59597e852e04e0f09dc4) | 19.37M (19.4%) |
-| 4 | `commit_quote` Alpha & Beta (`VEIL30:QUOTE:V3` + Poseidon6) | [`f8d4cb89…c7842f`](https://stellar.expert/explorer/testnet/tx/f8d4cb89ec31d3df00b3751aebcac90507251ae419a3865d2e8d00246dc7842f) / [`e177abf8…b8205f`](https://stellar.expert/explorer/testnet/tx/e177abf82ad41e36ea5b5d31a068794a563c2baa9a38c3271e5064370cb8205f) | 16.77M (16.8%) |
-| 5 | **`settle_rfq` (22,145-Constraint Groth16 + AES-GCM Memos + RedStone)** | [`82f0e22b…1df620`](https://stellar.expert/explorer/testnet/tx/82f0e22b621308c8513bca4f7219d337bdc44feb3c425123e8556bf75d1df620) | **60.49M (60.5%)** |
-| 6 | **`withdraw_margin` (ML-DSA-65 + Depth-10 Path -> CAP-84 `M…` Exit)** | [`c190f946…725110`](https://stellar.expert/explorer/testnet/tx/c190f9465c3ad805c3da6af23ca2794070fcb0ab0ea50da436dc93b9b8725110) | **24.20M (24.2%)** |
-| 7 | `cancel_quote` (Ownership-Bound `VEIL30:CANCEL:V3`) + `extend_ttl` | [`9920cc17…9f8ac2c`](https://stellar.expert/explorer/testnet/tx/9920cc17cc3f4cb61fc95a1c329a901451e26d1ad32df04a0fdf7ebcb9f8ac2c) / [`1ef0b25c…7d8923`](https://stellar.expert/explorer/testnet/tx/1ef0b25cc40630795b5d959a901ae3f51cd8b804fd12d1d1d358ae73377d8923) | **9.40M (9.4%)** |
+| 1 | Atomic `__constructor` Deploy (v3 VK + RedStone + Instance Trees) | [`324df6dc…8dd13c`](https://stellar.expert/explorer/testnet/tx/324df6dcd0aec8583d33035e3fccd00e7efa1da7809b64cd3d48268f588dd13c) | Verified |
+| 2 | `bootstrap_session` (Depth-10 ASP + Epoch #1 Quote Tree) | [`d8bcc2c2…793fc05`](https://stellar.expert/explorer/testnet/tx/d8bcc2c2e609fe662175d217882757005d2683600ab66a5dd2f5a076e793fc05) | Verified |
+| 3 | `deposit_margin` Alpha (`W…` 100 XLM + `salt_comm`) & Beta (`W…` 10 tUSTB) | [`35ab5cbb…51cc4fa`](https://stellar.expert/explorer/testnet/tx/35ab5cbbdadb2c893541793f07a1752aab1ebce66a8fd1089c1409b9a51cc4fa) / [`89e6e146…5aba5ae`](https://stellar.expert/explorer/testnet/tx/89e6e146445daaae37199179ac339c1f78c1ce49a71d3245e887e9af85aba5ae) | 19.37M (19.4%) |
+| 4 | `commit_quote` Alpha & Beta (`VEIL30:QUOTE:V3` + Poseidon6) | [`5b5ce021…1495937`](https://stellar.expert/explorer/testnet/tx/5b5ce0211ebfd5489212089cd489f7a115c4d58a83ceeac4bd23439d71495937) / [`89b35c55…7c7eea4`](https://stellar.expert/explorer/testnet/tx/89b35c55a1caf47b7e9603378b4171895c5a090f12323aa2e9df45abb7c7eea4) | 16.77M (16.8%) |
+| 5 | **`settle_rfq` (22,145-Constraint Groth16 + AES-GCM Memos + RedStone)** | [`29cd2894…b5a8efa`](https://stellar.expert/explorer/testnet/tx/29cd2894e8fb70ca8028066da9a7a45850fb68580f763ca164a4bbc4bb5a8efa) | **60.49M (60.5%)** |
+| 6 | **`withdraw_margin` (ML-DSA-65 + Depth-10 Path -> CAP-84 `M…` Exit)** | [`cbb5aae6…2cdfa7a`](https://stellar.expert/explorer/testnet/tx/cbb5aae6eca5e6c7cfd439b313739fa80ba247fafa8e485611477fa942cdfa7a) | **24.20M (24.2%)** |
+| 7 | `cancel_quote` (Ownership-Bound `VEIL30:CANCEL:V3`) + `extend_ttl` | [`8cf14a6d…433ced0`](https://stellar.expert/explorer/testnet/tx/8cf14a6df549ce27dc0d6594bdced074437ac8d83f78353d4197c97b4433ced0) / [`6199df94…3711b98`](https://stellar.expert/explorer/testnet/tx/6199df94b818780e75f66a02004115484988fbc4b0febd6663a8644c53711b98) | **9.40M (9.4%)** |
 
 ---
 
